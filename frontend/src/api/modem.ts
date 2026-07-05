@@ -1,0 +1,96 @@
+import http from './client'
+
+export interface Modem {
+  index: number
+  path: string
+  deviceId: string
+  manufacturer: string
+  model: string
+  revision: string
+  hwRevision: string
+  imei: string
+  equipmentId: string
+  state: string
+  powerState: string
+  lock: string
+  signal: Signal
+  operatorId: string
+  operator: string
+  registration: string
+  packetService: string
+  accessTech: string
+  band: string
+  apn: string
+  ipType: string
+  ip: string
+  gateway: string
+  dns: string[]
+  ipv6: string
+  uptime: number
+  rxBytes: number
+  txBytes: number
+  primaryPort: string
+  simPath: string
+  bearerPath: string
+}
+
+export interface Signal {
+  quality: number
+  csq: number
+  rsrp: number
+  rsrq: number
+  sinr: number
+  snr: number
+}
+
+export async function getStatus(): Promise<{ modem: Modem | null; error?: string }> {
+  const { data } = await http.get<{ modem: Modem | null; error?: string }>('/modem/status')
+  return data
+}
+
+export async function connect(apn: string) {
+  await http.post('/modem/connect', { apn })
+}
+
+export async function disconnect() {
+  await http.post('/modem/disconnect')
+}
+
+export async function enable() {
+  await http.post('/modem/enable')
+}
+
+export async function disable() {
+  await http.post('/modem/disable')
+}
+
+// ---- SMS ----
+export interface SMSMessage {
+  index: number
+  path: string
+  number: string
+  text: string
+  timestamp: string
+  state: string
+  smsc: string
+  storage: string
+}
+
+export async function listSMS(): Promise<SMSMessage[]> {
+  const { data } = await http.get<{ messages: SMSMessage[]; error?: string }>('/modem/sms')
+  return data.messages ?? []
+}
+
+export async function deleteSMS(index: number, storage?: string) {
+  await http.post('/modem/sms/delete', { index, storage })
+}
+
+export async function deleteAllSMS() {
+  const { data } = await http.post<{ ok: boolean; deleted: number }>('/modem/sms/delete-all')
+  return data
+}
+
+export async function initSMS() {
+  const { data } = await http.post<{ ok: boolean; result: string; error?: string }>('/modem/sms/init')
+  return data
+}

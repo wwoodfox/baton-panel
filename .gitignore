@@ -1,0 +1,21 @@
+.DS_Store
+
+# Local build outputs
+/baton-panel
+/frontend/dist/
+/frontend/*.tsbuildinfo
+/frontend/vite.config.js
+/frontend/vite.config.d.ts
+
+# Dependencies
+/frontend/node_modules/
+
+# Local config and certificates
+/backend/config.yaml
+*.pem
+*.key
+
+# Logs and temp files
+*.log
+tmp/
+temp/

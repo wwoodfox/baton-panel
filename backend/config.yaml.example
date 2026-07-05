@@ -1,0 +1,26 @@
+server:
+  addr: ":8080"
+
+auth:
+  username: "admin"
+  password: ""            # 留空则首次启动用默认口令 admin
+  jwt_secret: "change-me-to-a-random-string"
+  must_change: true       # 首次登录强制改密
+
+terminal:
+  shell: "/bin/bash"
+  cols: 120
+  rows: 32
+
+tls:
+  enabled: true           # 启用 HTTPS（推荐，避免 Chrome 强制升级导致不可达）
+  cert_file: "/etc/baton-panel/cert.pem"
+  key_file: "/etc/baton-panel/key.pem"
+  # 自签证书的 SAN，逗号分隔的 IP/DNS；按棒子实际接口 IP 填写
+  hosts: "192.168.99.1"
+
+files:
+  root: "/root"           # 文件管理允许访问的根目录
+
+wifi:
+  iface: "wlan0"          # 热点接口
