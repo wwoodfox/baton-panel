@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import type { Stats } from '@/api/types'
 
-// 仪表盘 WebSocket：每秒接收一次系统快照，保留最近 60 个点。
+// 仪表盘 WebSocket：每 5 秒接收一次系统快照，保留最近 60 个点（约 5 分钟）。
 const MAX_POINTS = 60
 
 export function useStatsWS() {

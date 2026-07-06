@@ -25,6 +25,8 @@ import (
 	"baton-panel/web"
 )
 
+const dashboardPushInterval = 5 * time.Second
+
 func main() {
 	cfgPath := flag.String("config", "config.yaml", "配置文件路径")
 	flag.Parse()
@@ -71,7 +73,7 @@ func main() {
 	modemSvc := modem.New()
 	modemH := api.NewModemHandler(modemSvc)
 
-	go hub.Run(time.Second)
+	go hub.Run(dashboardPushInterval)
 
 	// 后台探测 modem path 并启动 D-Bus 短信监听（不阻塞启动）
 	go func() {

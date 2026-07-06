@@ -15,7 +15,7 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
 
-// Hub 是仪表盘实时推送的中央：每秒广播一次系统快照给所有连接客户端。
+// Hub 是仪表盘实时推送的中央：定时广播系统快照给所有连接客户端。
 type Hub struct {
 	mu    sync.RWMutex
 	conns map[*websocket.Conn]struct{}
@@ -69,7 +69,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.add(c)
-	// 立即推一次，避免前端等一秒
+	// 立即推一次，避免前端等待下一个刷新周期
 	if stats, err := json.Marshal(h.col.Collect()); err == nil {
 		c.WriteMessage(websocket.TextMessage, stats)
 	}

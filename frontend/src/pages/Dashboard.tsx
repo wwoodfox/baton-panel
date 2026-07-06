@@ -7,11 +7,12 @@ import { fmtBytes, fmtPct, fmtRate, fmtTime, fmtUptime, cn } from '@/lib/utils'
 export default function Dashboard() {
   const { stats, history, connected } = useStatsWS()
 
-  // 计算网络速率：当前 - 上一秒
+  // 计算网络速率：相邻两次采样的流量差 / 采样间隔
   const netRate = (() => {
     if (history.length < 2) return { up: 0, down: 0 }
     const cur = history[history.length - 1]
     const prev = history[history.length - 2]
+    const elapsed = Math.max(1, cur.ts - prev.ts)
     let up = 0, down = 0
     for (const n of cur.net) {
       const p = prev.net.find((x) => x.name === n.name)
@@ -19,7 +20,7 @@ export default function Dashboard() {
       up += n.bytes_sent - p.bytes_sent
       down += n.bytes_recv - p.bytes_recv
     }
-    return { up: Math.max(0, up), down: Math.max(0, down) }
+    return { up: Math.max(0, up / elapsed), down: Math.max(0, down / elapsed) }
   })()
 
   const chartData = history.map((s) => ({

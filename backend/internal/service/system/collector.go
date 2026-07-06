@@ -75,8 +75,7 @@ type HostInfo struct {
 	KernelVer    string `json:"kernel_version"`
 }
 
-// Collector 采集系统指标。第一次 CPU 百分比需要先采样一次再间隔读取，
-// 我们在 Collect 内部处理：用完即弃的百分比采样，间隔由调用方控制（默认 1s）。
+// Collector 采集系统指标。第一次 CPU 百分比需要先采样一次再间隔读取。
 type Collector struct {
 	prevCPU float64
 }
