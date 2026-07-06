@@ -14,9 +14,9 @@ import (
 
 // Handler 持有所有路由共享的依赖。
 type Handler struct {
-	cfg    *config.Config
-	auth   *auth.Service
-	webFS  fs.FS
+	cfg   *config.Config
+	auth  *auth.Service
+	webFS fs.FS
 }
 
 func NewHandler(cfg *config.Config, authSvc *auth.Service, webFS fs.FS) *Handler {
@@ -26,7 +26,7 @@ func NewHandler(cfg *config.Config, authSvc *auth.Service, webFS fs.FS) *Handler
 // Register 把所有路由挂到 r 上。
 // statsH 提供单次快照；hub 提供仪表盘 WS 推送；termShell 用于终端 WS。
 // filesH/wifiH/modemH 为各模块 handler，可为 nil（未启用）。
-func (h *Handler) Register(r *gin.Engine, statsH *StatsHandler, hub *ws.Hub, termShell string, filesH *FilesHandler, wifiH *WifiHandler, modemH *ModemHandler) {
+func (h *Handler) Register(r *gin.Engine, statsH *StatsHandler, hub *ws.Hub, termShell string, filesH *FilesHandler, wifiH *WifiHandler, modemH *ModemHandler, interfacesH *InterfacesHandler) {
 	api := r.Group("/api")
 	{
 		api.POST("/login", h.Login)
@@ -44,6 +44,9 @@ func (h *Handler) Register(r *gin.Engine, statsH *StatsHandler, hub *ws.Hub, ter
 		}
 		if modemH != nil {
 			modemH.Register(authed)
+		}
+		if interfacesH != nil {
+			interfacesH.Register(authed)
 		}
 	}
 

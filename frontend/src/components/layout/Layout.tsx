@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Terminal, Settings, Wifi, HardDrive, Container, Radio, MessageSquare, LogOut } from 'lucide-react'
+import { LayoutDashboard, Terminal, Settings, Wifi, HardDrive, Container, Radio, MessageSquare, LogOut, Network } from 'lucide-react'
 import { useAuth } from '@/store/auth'
 import { cn } from '@/lib/utils'
 
@@ -7,6 +7,7 @@ const nav = [
   { to: '/', label: '仪表盘', icon: LayoutDashboard, end: true },
   { to: '/modem', label: '4G Modem', icon: Radio, end: false },
   { to: '/sms', label: '短信', icon: MessageSquare, end: false },
+  { to: '/interfaces', label: '接口', icon: Network, end: false },
   { to: '/wifi', label: 'WiFi 热点', icon: Wifi, end: false },
   { to: '/terminal', label: '终端', icon: Terminal, end: false },
   { to: '/files', label: '文件', icon: HardDrive, end: false },

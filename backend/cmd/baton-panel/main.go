@@ -17,6 +17,7 @@ import (
 	"baton-panel/internal/auth"
 	"baton-panel/internal/config"
 	"baton-panel/internal/files"
+	"baton-panel/internal/interfaces"
 	"baton-panel/internal/modem"
 	"baton-panel/internal/service/system"
 	"baton-panel/internal/tlsutil"
@@ -72,6 +73,8 @@ func main() {
 	wifiH := api.NewWifiHandler(wifiSvc)
 	modemSvc := modem.New()
 	modemH := api.NewModemHandler(modemSvc)
+	interfacesSvc := interfaces.NewService()
+	interfacesH := api.NewInterfacesHandler(interfacesSvc)
 
 	go hub.Run(dashboardPushInterval)
 
@@ -109,7 +112,7 @@ func main() {
 	r.MaxMultipartMemory = 32 << 20
 
 	handler := api.NewHandler(cfg, authSvc, web.FS())
-	handler.Register(r, statsH, hub, cfg.Terminal.Shell, filesH, wifiH, modemH)
+	handler.Register(r, statsH, hub, cfg.Terminal.Shell, filesH, wifiH, modemH, interfacesH)
 
 	addr := cfg.Server.Addr
 	if env := os.Getenv("BATON_ADDR"); env != "" {

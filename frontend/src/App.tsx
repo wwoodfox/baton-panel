@@ -8,6 +8,7 @@ import Files from '@/pages/Files'
 import WifiPage from '@/pages/Wifi'
 import ModemPage from '@/pages/Modem'
 import SMS from '@/pages/SMS'
+import InterfacesPage from '@/pages/Interfaces'
 import Placeholder from '@/pages/Placeholder'
 import { Container } from 'lucide-react'
 
@@ -32,6 +33,7 @@ export default function App() {
         <Route index element={<Dashboard />} />
         <Route path="modem" element={<ModemPage />} />
         <Route path="sms" element={<SMS />} />
+        <Route path="interfaces" element={<InterfacesPage />} />
         <Route path="wifi" element={<WifiPage />} />
         <Route path="terminal" element={<Terminal />} />
         <Route path="files" element={<Files />} />
