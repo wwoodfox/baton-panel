@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
-import { HardDrive, Folder, File as FileIcon, Upload, Download, Trash2, Pencil, FolderPlus, ArrowLeft, Home } from 'lucide-react'
+import { HardDrive, Folder, File as FileIcon, Upload, Download, Trash2, Pencil, FolderPlus, ArrowLeft, Home, FileText, Send } from 'lucide-react'
 import { Card, Page, PageHeader } from '@/components/ui/Card'
-import { listFiles, getUsage, mkdir, remove, rename, uploadFile, downloadUrl, type FileEntry, type DiskUsage } from '@/api/files'
+import { listFiles, getUsage, mkdir, remove, rename, uploadFile, downloadUrl, listTextMessages, createTextMessage, deleteTextMessage, type FileEntry, type DiskUsage, type TextMessage } from '@/api/files'
 import { fmtBytes, fmtTime, cn } from '@/lib/utils'
 
 export default function Files() {
@@ -12,6 +12,9 @@ export default function Files() {
   const [error, setError] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [uploading, setUploading] = useState<{ name: string; pct: number } | null>(null)
+  const [textMessages, setTextMessages] = useState<TextMessage[]>([])
+  const [textDraft, setTextDraft] = useState('')
+  const [textSaving, setTextSaving] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -21,9 +24,10 @@ export default function Files() {
     setLoading(true)
     setError('')
     try {
-      const [es, u] = await Promise.all([listFiles(path), getUsage()])
+      const [es, u, texts] = await Promise.all([listFiles(path), getUsage(), listTextMessages()])
       setEntries(es)
       setUsage(u)
+      setTextMessages(texts)
     } catch (e: any) {
       setError(e.response?.data?.error ?? '加载失败')
     } finally {
@@ -65,6 +69,36 @@ export default function Files() {
     } finally {
       setUploading(null)
       if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  const handleTextUpload = async () => {
+    const content = textDraft.trim()
+    if (!content) {
+      setMsg({ ok: false, text: '请输入要共享的文字' })
+      return
+    }
+    setTextSaving(true)
+    try {
+      const created = await createTextMessage(content)
+      setTextMessages((items) => [created, ...items])
+      setTextDraft('')
+      setMsg({ ok: true, text: '文字已发布' })
+    } catch (err: any) {
+      setMsg({ ok: false, text: err.response?.data?.error ?? '发布失败' })
+    } finally {
+      setTextSaving(false)
+    }
+  }
+
+  const handleTextDelete = async (m: TextMessage) => {
+    if (!confirm('确认删除这条文字消息？')) return
+    try {
+      await deleteTextMessage(m.id)
+      setTextMessages((items) => items.filter((item) => item.id !== m.id))
+      setMsg({ ok: true, text: '文字已删除' })
+    } catch (err: any) {
+      setMsg({ ok: false, text: err.response?.data?.error ?? '删除失败' })
     }
   }
 
@@ -149,6 +183,50 @@ export default function Files() {
             {msg.text}
           </div>
         )}
+
+        <Card>
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <div className="flex items-center gap-2">
+              <FileText size={16} className="text-accent-cyan" />
+              <h3 className="text-sm font-medium text-gray-200">共享文字</h3>
+              <span className="text-xs text-muted">{textMessages.length} 条</span>
+            </div>
+          </div>
+          <div className="flex flex-col md:flex-row gap-2">
+            <textarea
+              value={textDraft}
+              onChange={(ev) => setTextDraft(ev.target.value)}
+              className="input min-h-24 resize-y"
+              maxLength={20 * 1024}
+              placeholder="输入要在局域网内共享的文字"
+            />
+            <button className="btn-primary md:self-start shrink-0" onClick={handleTextUpload} disabled={textSaving}>
+              <Send size={15} /> {textSaving ? '发布中' : '发布'}
+            </button>
+          </div>
+          <div className="mt-4 space-y-2">
+            {textMessages.length === 0 && (
+              <div className="text-xs text-muted">暂无共享文字</div>
+            )}
+            {textMessages.map((m) => (
+              <div key={m.id} className="rounded-lg border border-bg-border bg-bg-base/40 px-3 py-2">
+                <div className="flex items-start gap-3">
+                  <p className="text-sm text-gray-200 whitespace-pre-wrap break-words flex-1">{m.content}</p>
+                  <button
+                    onClick={() => handleTextDelete(m)}
+                    className="text-muted hover:text-red-400 p-1 shrink-0"
+                    title="删除文字"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+                <div className="mt-2 text-xs text-muted font-mono">
+                  {fmtTime(new Date(m.createdAt).getTime() / 1000)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
 
         <Card className="p-0 overflow-hidden">
           {/* 面包屑 */}

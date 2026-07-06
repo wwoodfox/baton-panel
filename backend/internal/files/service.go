@@ -1,6 +1,9 @@
 package files
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -9,6 +12,11 @@ import (
 	"strings"
 	"syscall"
 	"time"
+)
+
+const (
+	textMessagesFile    = ".baton-text-messages.json"
+	maxTextMessageBytes = 20 * 1024
 )
 
 // Service 提供文件管理能力，所有路径都被限制在 root 目录内（防越权）。
@@ -28,6 +36,13 @@ type Entry struct {
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"modTime"`
 	Mode    uint32    `json:"mode"`
+}
+
+// TextMessage 是局域网共享的一条文字消息。
+type TextMessage struct {
+	ID        string    `json:"id"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // resolve 把前端传来的相对路径解析成绝对路径，并确保不越出 root。
@@ -171,4 +186,119 @@ func (s *Service) CopyFile(srcRel, dstRel string) error {
 	defer dst.Close()
 	_, err = io.Copy(dst, src)
 	return err
+}
+
+// ListTextMessages 列出共享文字消息，按发布时间倒序返回。
+func (s *Service) ListTextMessages() ([]TextMessage, error) {
+	messages, err := s.readTextMessages()
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(messages, func(i, j int) bool {
+		return messages[i].CreatedAt.After(messages[j].CreatedAt)
+	})
+	return messages, nil
+}
+
+// CreateTextMessage 保存一条共享文字消息。
+func (s *Service) CreateTextMessage(content string) (TextMessage, error) {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return TextMessage{}, errors.New("文字内容不能为空")
+	}
+	if len([]byte(content)) > maxTextMessageBytes {
+		return TextMessage{}, errors.New("文字内容过长")
+	}
+	id, err := newTextMessageID()
+	if err != nil {
+		return TextMessage{}, err
+	}
+	msg := TextMessage{
+		ID:        id,
+		Content:   content,
+		CreatedAt: time.Now().UTC(),
+	}
+	messages, err := s.readTextMessages()
+	if err != nil {
+		return TextMessage{}, err
+	}
+	messages = append([]TextMessage{msg}, messages...)
+	if err := s.writeTextMessages(messages); err != nil {
+		return TextMessage{}, err
+	}
+	return msg, nil
+}
+
+// DeleteTextMessage 删除一条共享文字消息。
+func (s *Service) DeleteTextMessage(id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return errors.New("消息 ID 不能为空")
+	}
+	messages, err := s.readTextMessages()
+	if err != nil {
+		return err
+	}
+	next := messages[:0]
+	found := false
+	for _, msg := range messages {
+		if msg.ID == id {
+			found = true
+			continue
+		}
+		next = append(next, msg)
+	}
+	if !found {
+		return os.ErrNotExist
+	}
+	return s.writeTextMessages(next)
+}
+
+func (s *Service) readTextMessages() ([]TextMessage, error) {
+	abs, err := s.resolve(textMessagesFile)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, nil
+	}
+	var messages []TextMessage
+	if err := json.Unmarshal(data, &messages); err != nil {
+		return nil, err
+	}
+	return messages, nil
+}
+
+func (s *Service) writeTextMessages(messages []TextMessage) error {
+	abs, err := s.resolve(textMessagesFile)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.root, 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(messages, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := abs + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, abs)
+}
+
+func newTextMessageID() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return time.Now().UTC().Format("20060102150405.000000000") + "-" + hex.EncodeToString(b[:]), nil
 }

@@ -16,6 +16,12 @@ export interface DiskUsage {
   usedPercent: number
 }
 
+export interface TextMessage {
+  id: string
+  content: string
+  createdAt: string
+}
+
 export async function listFiles(path = ''): Promise<FileEntry[]> {
   const { data } = await http.get<{ entries: FileEntry[] }>('/files', { params: { path } })
   return data.entries ?? []
@@ -48,6 +54,20 @@ export async function uploadFile(targetDir: string, file: File, onProgress?: (pc
       if (onProgress && e.total) onProgress(Math.round((e.loaded / e.total) * 100))
     },
   })
+}
+
+export async function listTextMessages(): Promise<TextMessage[]> {
+  const { data } = await http.get<{ messages: TextMessage[] }>('/files/text-messages')
+  return data.messages ?? []
+}
+
+export async function createTextMessage(content: string): Promise<TextMessage> {
+  const { data } = await http.post<{ message: TextMessage }>('/files/text-messages', { content })
+  return data.message
+}
+
+export async function deleteTextMessage(id: string) {
+  await http.post('/files/text-messages/remove', { id })
 }
 
 // 下载：直接走浏览器，附带 token（用 query，后端 WSAuth 已支持；这里下载走 GET，

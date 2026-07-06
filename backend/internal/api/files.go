@@ -1,8 +1,10 @@
 package api
 
 import (
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 
 	"github.com/gin-gonic/gin"
@@ -27,6 +29,9 @@ func (h *FilesHandler) Register(authed *gin.RouterGroup) {
 	authed.POST("/files/rename", h.Rename)
 	authed.POST("/files/remove", h.Remove)
 	authed.GET("/files/usage", h.Usage)
+	authed.GET("/files/text-messages", h.ListTextMessages)
+	authed.POST("/files/text-messages", h.CreateTextMessage)
+	authed.POST("/files/text-messages/remove", h.RemoveTextMessage)
 }
 
 // RegisterDownload 把下载路由挂到不带 AuthMiddleware 的组上，用 wsAuth 鉴权
@@ -143,6 +148,53 @@ func (h *FilesHandler) Usage(c *gin.Context) {
 		"free":        total - used,
 		"usedPercent": percent(used, total),
 	})
+}
+
+// ListTextMessages GET /api/files/text-messages
+func (h *FilesHandler) ListTextMessages(c *gin.Context) {
+	messages, err := h.svc.ListTextMessages()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"messages": messages})
+}
+
+// CreateTextMessage POST /api/files/text-messages {content:"..."}
+func (h *FilesHandler) CreateTextMessage(c *gin.Context) {
+	var req struct {
+		Content string `json:"content"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+		return
+	}
+	msg, err := h.svc.CreateTextMessage(req.Content)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "message": msg})
+}
+
+// RemoveTextMessage POST /api/files/text-messages/remove {id:"..."}
+func (h *FilesHandler) RemoveTextMessage(c *gin.Context) {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+		return
+	}
+	if err := h.svc.DeleteTextMessage(req.ID); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "消息不存在"})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
 func percent(used, total int64) float64 {
