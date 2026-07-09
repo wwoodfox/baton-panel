@@ -88,7 +88,7 @@ func (s *Service) getSMS(path string) (SMS, error) {
 		Path:      path,
 		Number:    nonEmpty(kv["sms.content.number"]),
 		Text:      nonEmpty(kv["sms.content.text"]),
-		Timestamp: nonEmpty(kv["sms.properties.timestamp"]),
+		Timestamp: normalizeSMSTimestamp(nonEmpty(kv["sms.properties.timestamp"])),
 		State:     nonEmpty(kv["sms.properties.state"]),
 		SMSC:      nonEmpty(kv["sms.properties.smsc"]),
 		Storage:   nonEmpty(kv["sms.properties.storage"]),
@@ -168,7 +168,7 @@ func sortSMSByTimeDesc(list []SMS) {
 
 // parseSMSTime 解析短信时间戳。
 func parseSMSTime(s string) time.Time {
-	s = strings.TrimSpace(s)
+	s = normalizeSMSTimestamp(s)
 	if s == "" {
 		return time.Time{}
 	}
@@ -185,6 +185,18 @@ func parseSMSTime(s string) time.Time {
 		return t
 	}
 	return time.Time{}
+}
+
+func normalizeSMSTimestamp(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	shortTZ := regexp.MustCompile(`([T ][0-9]{2}:[0-9]{2}:[0-9]{2})([+-][0-9]{2})$`)
+	if shortTZ.MatchString(s) {
+		return s + ":00"
+	}
+	return s
 }
 
 // errInvalidSMSPath 表示短信路径无法解析索引。

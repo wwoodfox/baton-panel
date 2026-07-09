@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,20 +16,20 @@ import (
 // SMSListener 通过 D-Bus 监听 ModemManager 的 Messaging.Added 信号，
 // 并辅以 15 秒轮询兜底，把收到的短信持久化到 JSON 文件。
 type SMSListener struct {
-	mu       sync.RWMutex
-	cache    map[int]SMS // 内存缓存，index → SMS
+	mu        sync.RWMutex
+	cache     map[int]SMS // 内存缓存，index → SMS
 	cacheFile string
 	modemPath dbus.ObjectPath
-	stop     context.CancelFunc
+	stop      context.CancelFunc
 }
 
 const (
-	mmService    = "org.freedesktop.ModemManager1"
-	mmMessaging  = "org.freedesktop.ModemManager1.Modem.Messaging"
-	mmSMSIface   = "org.freedesktop.ModemManager1.Sms"
-	dbusProps    = "org.freedesktop.DBus.Properties"
+	mmService               = "org.freedesktop.ModemManager1"
+	mmMessaging             = "org.freedesktop.ModemManager1.Modem.Messaging"
+	mmSMSIface              = "org.freedesktop.ModemManager1.Sms"
+	dbusProps               = "org.freedesktop.DBus.Properties"
 	smsStateReceived uint32 = 3
-	pollInterval      = 15 * time.Second
+	pollInterval            = 15 * time.Second
 )
 
 // NewSMSListener 创建监听器。cacheFile 是持久化 JSON 路径，modemPath 如
@@ -139,70 +140,23 @@ func (l *SMSListener) pollOnce(conn *dbus.Conn) {
 func (l *SMSListener) ingestSMS(conn *dbus.Conn, path dbus.ObjectPath, live bool) {
 	obj := conn.Object(mmService, path)
 
-	// 读 State（直接属性）
-	stateVar, err := obj.GetProperty(mmSMSIface + ".State")
+	props, err := readSMSDBusProperties(obj)
 	if err != nil {
 		return
 	}
-	state, ok := stateVar.Value().(uint32)
-	if !ok || state != smsStateReceived {
+	sms, ok := smsFromDBusProperties(string(path), props)
+	if !ok {
 		return
 	}
 
-	// Content 是 a{sv}（字典），含 Number/Text
-	number := ""
-	text := ""
-	contentVar, err := obj.GetProperty(mmSMSIface + ".Content")
-	if err == nil {
-		if content, ok := contentVar.Value().(map[string]dbus.Variant); ok {
-			if v, ok := content["Number"]; ok {
-				number, _ = v.Value().(string)
-			}
-			if v, ok := content["Text"]; ok {
-				text, _ = v.Value().(string)
-			}
-		}
-	}
-
-	// Properties 是 a{sv}，含 Timestamp/Smsc/Storage
-	timestamp := ""
-	smsc := ""
-	storage := ""
-	propsVar, err := obj.GetProperty(mmSMSIface + ".Properties")
-	if err == nil {
-		if props, ok := propsVar.Value().(map[string]dbus.Variant); ok {
-			if v, ok := props["Timestamp"]; ok {
-				timestamp, _ = v.Value().(string)
-			}
-			if v, ok := props["Smsc"]; ok {
-				smsc, _ = v.Value().(string)
-			}
-			if v, ok := props["Storage"]; ok {
-				storage, _ = v.Value().(string)
-			}
-		}
-	}
-
-	idx := smsIndexFromPath(string(path))
-	sms := SMS{
-		Index:     idx,
-		Path:      string(path),
-		Number:    number,
-		Text:      text,
-		Timestamp: timestamp,
-		State:     "received",
-		SMSC:      smsc,
-		Storage:   storage,
-	}
-
 	l.mu.Lock()
-	if existing, ok := l.cache[idx]; ok && !live {
-		sms.Timestamp = existing.Timestamp
+	if existing, ok := l.cache[sms.Index]; ok {
+		sms = mergeSMSFields(existing, sms)
 	}
-	if live && timestamp == "" {
+	if live && sms.Timestamp == "" {
 		sms.Timestamp = time.Now().Format("2006-01-02T15:04:05Z07:00")
 	}
-	l.cache[idx] = sms
+	l.cache[sms.Index] = sms
 	l.mu.Unlock()
 	l.save()
 
@@ -212,6 +166,178 @@ func (l *SMSListener) ingestSMS(conn *dbus.Conn, path dbus.ObjectPath, live bool
 			time.Sleep(5 * time.Second)
 			conn.Object(mmService, p).Call(mmMessaging+".Delete", 0)
 		}(path)
+	}
+}
+
+func readSMSDBusProperties(obj dbus.BusObject) (map[string]dbus.Variant, error) {
+	props := map[string]dbus.Variant{}
+	if err := obj.Call(dbusProps+".GetAll", 0, mmSMSIface).Store(&props); err == nil {
+		return props, nil
+	}
+
+	var firstErr error
+	for _, name := range []string{"State", "Number", "Text", "Timestamp", "SMSC", "Smsc", "Storage", "Content", "Properties"} {
+		v, err := obj.GetProperty(mmSMSIface + "." + name)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		props[name] = v
+	}
+	if _, ok := props["State"]; !ok && firstErr != nil {
+		return nil, firstErr
+	}
+	return props, nil
+}
+
+func smsFromDBusProperties(path string, props map[string]dbus.Variant) (SMS, bool) {
+	state, ok := uint32FromVariant(props["State"])
+	if !ok || state != smsStateReceived {
+		return SMS{}, false
+	}
+	idx := smsIndexFromPath(path)
+	if idx < 0 {
+		return SMS{}, false
+	}
+
+	sms := SMS{
+		Index:   idx,
+		Path:    path,
+		State:   "received",
+		Number:  firstStringProperty(props, "Number"),
+		Text:    firstStringProperty(props, "Text"),
+		SMSC:    firstStringProperty(props, "SMSC", "Smsc"),
+		Storage: storageFromVariant(props["Storage"]),
+	}
+	sms.Timestamp = normalizeSMSTimestamp(firstStringProperty(props, "Timestamp"))
+
+	if content, ok := mapFromVariant(props["Content"]); ok {
+		if sms.Number == "" {
+			sms.Number = firstStringProperty(content, "Number")
+		}
+		if sms.Text == "" {
+			sms.Text = firstStringProperty(content, "Text")
+		}
+	}
+	if legacyProps, ok := mapFromVariant(props["Properties"]); ok {
+		if sms.Timestamp == "" {
+			sms.Timestamp = normalizeSMSTimestamp(firstStringProperty(legacyProps, "Timestamp"))
+		}
+		if sms.SMSC == "" {
+			sms.SMSC = firstStringProperty(legacyProps, "SMSC", "Smsc")
+		}
+		if sms.Storage == "" {
+			sms.Storage = storageFromVariant(legacyProps["Storage"])
+		}
+	}
+
+	return sms, true
+}
+
+func mergeSMSFields(existing, fresh SMS) SMS {
+	if fresh.Number == "" {
+		fresh.Number = existing.Number
+	}
+	if fresh.Text == "" {
+		fresh.Text = existing.Text
+	}
+	if fresh.Timestamp == "" {
+		fresh.Timestamp = existing.Timestamp
+	}
+	if fresh.State == "" {
+		fresh.State = existing.State
+	}
+	if fresh.SMSC == "" {
+		fresh.SMSC = existing.SMSC
+	}
+	if fresh.Storage == "" {
+		fresh.Storage = existing.Storage
+	}
+	return fresh
+}
+
+func firstStringProperty(props map[string]dbus.Variant, keys ...string) string {
+	for _, key := range keys {
+		if v, ok := props[key]; ok {
+			if s := stringFromVariant(v); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+func stringFromVariant(v dbus.Variant) string {
+	switch value := v.Value().(type) {
+	case string:
+		return value
+	case []byte:
+		return string(value)
+	default:
+		return ""
+	}
+}
+
+func uint32FromVariant(v dbus.Variant) (uint32, bool) {
+	switch value := v.Value().(type) {
+	case uint32:
+		return value, true
+	case uint16:
+		return uint32(value), true
+	case byte:
+		return uint32(value), true
+	case int32:
+		if value >= 0 {
+			return uint32(value), true
+		}
+	case int:
+		if value >= 0 {
+			return uint32(value), true
+		}
+	}
+	return 0, false
+}
+
+func storageFromVariant(v dbus.Variant) string {
+	if s := stringFromVariant(v); s != "" {
+		return strings.ToLower(s)
+	}
+	u, ok := uint32FromVariant(v)
+	if !ok {
+		return ""
+	}
+	switch u {
+	case 1:
+		return "sm"
+	case 2:
+		return "me"
+	case 3:
+		return "mt"
+	case 4:
+		return "sr"
+	case 5:
+		return "bm"
+	case 6:
+		return "ta"
+	default:
+		return ""
+	}
+}
+
+func mapFromVariant(v dbus.Variant) (map[string]dbus.Variant, bool) {
+	switch value := v.Value().(type) {
+	case map[string]dbus.Variant:
+		return value, true
+	case map[string]interface{}:
+		out := make(map[string]dbus.Variant, len(value))
+		for k, v := range value {
+			out[k] = dbus.MakeVariant(v)
+		}
+		return out, true
+	default:
+		return nil, false
 	}
 }
 
