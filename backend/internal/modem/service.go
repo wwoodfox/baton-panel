@@ -12,8 +12,9 @@ import (
 // modem 索引由 mmcli -L 输出自动探测，不需要手动配置。
 // SMSListener 通过 D-Bus 实时监听短信（推荐），AT 客户端为旧方案兜底。
 type Service struct {
-	at       *ATClient
-	listener *SMSListener
+	at          *ATClient
+	listener    *SMSListener
+	callMonitor *CallMonitor
 }
 
 func New() *Service {

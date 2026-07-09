@@ -94,3 +94,28 @@ export async function initSMS() {
   const { data } = await http.post<{ ok: boolean; result: string; error?: string }>('/modem/sms/init')
   return data
 }
+
+// ---- Calls ----
+export interface CallRecord {
+  index: number
+  path: string
+  number: string
+  direction: 'incoming' | 'outgoing' | 'unknown'
+  state: string
+  stateReason: string
+  startedAt: string
+  updatedAt: string
+  endedAt: string
+  active: boolean
+  missed: boolean
+}
+
+export async function listCalls(): Promise<CallRecord[]> {
+  const { data } = await http.get<{ calls: CallRecord[]; error?: string }>('/modem/calls')
+  return data.calls ?? []
+}
+
+export async function clearCallHistory() {
+  const { data } = await http.post<{ ok: boolean; cleared: number }>('/modem/calls/clear')
+  return data
+}

@@ -78,7 +78,7 @@ func main() {
 
 	go hub.Run(dashboardPushInterval)
 
-	// 后台探测 modem path 并启动 D-Bus 短信监听（不阻塞启动）
+	// 后台探测 modem path 并启动短信/来电监听（不阻塞启动）
 	go func() {
 		// 等待 ModemManager 就绪（重启后 modem 可能要几秒才上线）
 		var modemPath string
@@ -102,6 +102,10 @@ func main() {
 
 		ctx, cancel := context.WithCancel(context.Background())
 		_ = cancel
+		callCacheFile := filepath.Join(filepath.Dir(*cfgPath), "call_cache.json")
+		callMonitor := modem.NewCallMonitor(callCacheFile)
+		modemSvc.SetCallMonitor(callMonitor)
+		go callMonitor.Start(ctx, modemSvc)
 		listener.Start(ctx)
 	}()
 

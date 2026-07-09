@@ -26,6 +26,8 @@ func (h *ModemHandler) Register(rg *gin.RouterGroup) {
 	rg.POST("/modem/sms/init", h.InitSMS)
 	rg.POST("/modem/sms/delete", h.DeleteSMS)
 	rg.POST("/modem/sms/delete-all", h.DeleteAllSMS)
+	rg.GET("/modem/calls", h.ListCalls)
+	rg.POST("/modem/calls/clear", h.ClearCallHistory)
 }
 
 func (h *ModemHandler) Status(c *gin.Context) {
@@ -119,4 +121,24 @@ func (h *ModemHandler) DeleteAllSMS(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true, "deleted": n})
+}
+
+// ListCalls GET /api/modem/calls
+func (h *ModemHandler) ListCalls(c *gin.Context) {
+	list, err := h.svc.ListCalls()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "calls": []any{}})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"calls": list})
+}
+
+// ClearCallHistory POST /api/modem/calls/clear
+func (h *ModemHandler) ClearCallHistory(c *gin.Context) {
+	n, err := h.svc.ClearCallHistory()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true, "cleared": n})
 }
