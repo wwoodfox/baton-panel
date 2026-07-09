@@ -40,6 +40,35 @@ func TestParseCallFromKV(t *testing.T) {
 	}
 }
 
+func TestParseCLCCCalls(t *testing.T) {
+	out := `response: '+CLCC: 1,1,4,1,0,"+8617372280416",145
++CLCC: 2,0,3,1,0,"10086",129'`
+
+	calls := parseCLCCCalls(out)
+	if len(calls) != 2 {
+		t.Fatalf("len(calls) = %d, want 2", len(calls))
+	}
+	if calls[0].Index != 1 || calls[0].Direction != "incoming" || calls[0].State != "ringing-in" {
+		t.Fatalf("incoming call = %+v", calls[0])
+	}
+	if calls[0].Number != "+8617372280416" || !calls[0].Active || calls[0].Missed {
+		t.Fatalf("incoming call identity/flags = %+v", calls[0])
+	}
+	if calls[1].Index != 2 || calls[1].Direction != "outgoing" || calls[1].State != "ringing-out" {
+		t.Fatalf("outgoing call = %+v", calls[1])
+	}
+}
+
+func TestParseCLCCCallsEmpty(t *testing.T) {
+	calls := parseCLCCCalls("response: ''")
+	if calls == nil {
+		t.Fatal("parseCLCCCalls returned nil, want empty slice")
+	}
+	if len(calls) != 0 {
+		t.Fatalf("len(calls) = %d, want 0", len(calls))
+	}
+}
+
 func TestApplyCallSnapshotMarksDisappearedRingingIncomingAsMissed(t *testing.T) {
 	start := time.Date(2026, 7, 9, 16, 0, 0, 0, time.UTC)
 	now := start.Add(30 * time.Second)

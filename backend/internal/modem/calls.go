@@ -2,6 +2,7 @@ package modem
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -33,7 +34,7 @@ type Call struct {
 	Missed      bool   `json:"missed"`
 }
 
-// CallMonitor 轮询 ModemManager 语音通话列表，缓存最近通话和未接来电。
+// CallMonitor 轮询 AT+CLCC 当前通话表，缓存最近通话和未接来电。
 type CallMonitor struct {
 	mu        sync.RWMutex
 	cacheFile string
@@ -172,30 +173,19 @@ func (s *Service) listCallsDirect() ([]Call, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := run("mmcli", "-m", strconv.Itoa(idx), "--voice-list-calls", "-K")
+	out, err := run("mmcli", "-m", strconv.Itoa(idx), "--command=AT+CLCC")
 	if err != nil {
 		return nil, err
 	}
-	paths := parseVoiceCallList(out)
-	calls := make([]Call, 0, len(paths))
+	calls := parseCLCCCalls(out)
 	now := time.Now().Format(time.RFC3339)
-	for _, path := range paths {
-		callIdx := callIndexFromPath(path)
-		if callIdx < 0 {
-			continue
+	for i := range calls {
+		if calls[i].StartedAt == "" {
+			calls[i].StartedAt = now
 		}
-		detail, err := run("mmcli", "-o", strconv.Itoa(callIdx), "-K")
-		if err != nil {
-			continue
+		if calls[i].UpdatedAt == "" {
+			calls[i].UpdatedAt = now
 		}
-		call := parseCallFromKV(path, parseKV(detail))
-		if call.StartedAt == "" {
-			call.StartedAt = now
-		}
-		if call.UpdatedAt == "" {
-			call.UpdatedAt = now
-		}
-		calls = append(calls, call)
 	}
 	sortCalls(calls)
 	return calls, nil
@@ -204,6 +194,65 @@ func (s *Service) listCallsDirect() ([]Call, error) {
 func parseVoiceCallList(out string) []string {
 	re := regexp.MustCompile(`/org/freedesktop/ModemManager1/Call/\d+`)
 	return re.FindAllString(out, -1)
+}
+
+func parseCLCCCalls(out string) []Call {
+	calls := []Call{}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		idx := strings.Index(line, "+CLCC:")
+		if idx < 0 {
+			continue
+		}
+		fields := parseCLCCFields(line[idx+len("+CLCC:"):])
+		if len(fields) < 5 {
+			continue
+		}
+		callID, err := strconv.Atoi(strings.TrimSpace(fields[0]))
+		if err != nil {
+			continue
+		}
+		direction := normalizeCLCCDirection(fields[1])
+		state := normalizeCLCCState(fields[2])
+		reason := "unknown"
+		if direction == "incoming" && (state == "ringing-in" || state == "waiting") {
+			reason = "incoming-new"
+		}
+		number := ""
+		if len(fields) >= 6 {
+			number = nonEmpty(fields[5])
+		}
+		call := Call{
+			Index:       callID,
+			Path:        "at-clcc-" + strconv.Itoa(callID),
+			Number:      number,
+			Direction:   direction,
+			State:       state,
+			StateReason: reason,
+			Active:      isActiveCallState(state),
+			Missed:      isMissedCall(direction, state, reason),
+		}
+		calls = append(calls, call)
+	}
+	sortCalls(calls)
+	return calls
+}
+
+func parseCLCCFields(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	raw = strings.Trim(raw, "'")
+	reader := csv.NewReader(strings.NewReader(raw))
+	reader.FieldsPerRecord = -1
+	reader.TrimLeadingSpace = true
+	reader.LazyQuotes = true
+	fields, err := reader.Read()
+	if err != nil {
+		return nil
+	}
+	for i := range fields {
+		fields[i] = strings.TrimSpace(fields[i])
+	}
+	return fields
 }
 
 func parseCallFromKV(path string, kv map[string]string) Call {
@@ -323,6 +372,38 @@ func normalizeCallDirection(s string) string {
 		return "outgoing"
 	case "incoming", "outgoing":
 		return s
+	default:
+		return "unknown"
+	}
+}
+
+func normalizeCLCCDirection(s string) string {
+	s = strings.TrimSpace(s)
+	switch s {
+	case "0":
+		return "outgoing"
+	case "1":
+		return "incoming"
+	default:
+		return "unknown"
+	}
+}
+
+func normalizeCLCCState(s string) string {
+	s = strings.TrimSpace(s)
+	switch s {
+	case "0":
+		return "active"
+	case "1":
+		return "held"
+	case "2":
+		return "dialing"
+	case "3":
+		return "ringing-out"
+	case "4":
+		return "ringing-in"
+	case "5":
+		return "waiting"
 	default:
 		return "unknown"
 	}
