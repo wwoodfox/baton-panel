@@ -212,6 +212,9 @@ func parseCLCCCalls(out string) []Call {
 		if err != nil {
 			continue
 		}
+		if strings.TrimSpace(fields[3]) != "0" {
+			continue
+		}
 		direction := normalizeCLCCDirection(fields[1])
 		state := normalizeCLCCState(fields[2])
 		reason := "unknown"

@@ -41,8 +41,8 @@ func TestParseCallFromKV(t *testing.T) {
 }
 
 func TestParseCLCCCalls(t *testing.T) {
-	out := `response: '+CLCC: 1,1,4,1,0,"+8617372280416",145
-+CLCC: 2,0,3,1,0,"10086",129'`
+	out := `response: '+CLCC: 1,1,4,0,0,"+8617372280416",145
++CLCC: 2,0,3,0,0,"10086",129'`
 
 	calls := parseCLCCCalls(out)
 	if len(calls) != 2 {
@@ -56,6 +56,15 @@ func TestParseCLCCCalls(t *testing.T) {
 	}
 	if calls[1].Index != 2 || calls[1].Direction != "outgoing" || calls[1].State != "ringing-out" {
 		t.Fatalf("outgoing call = %+v", calls[1])
+	}
+}
+
+func TestParseCLCCIgnoresNonVoiceCalls(t *testing.T) {
+	out := `response: '+CLCC: 2,1,0,1,0,"",128'`
+
+	calls := parseCLCCCalls(out)
+	if len(calls) != 0 {
+		t.Fatalf("len(calls) = %d, want 0 for data call: %+v", len(calls), calls)
 	}
 }
 
