@@ -66,6 +66,7 @@ export async function disable() {
 
 // ---- SMS ----
 export interface SMSMessage {
+  id: string
   index: number
   path: string
   number: string
@@ -81,8 +82,8 @@ export async function listSMS(): Promise<SMSMessage[]> {
   return data.messages ?? []
 }
 
-export async function deleteSMS(index: number, storage?: string) {
-  await http.post('/modem/sms/delete', { index, storage })
+export async function deleteSMS(message: Pick<SMSMessage, 'id' | 'index' | 'storage'>) {
+  await http.post('/modem/sms/delete', { id: message.id, index: message.index, storage: message.storage })
 }
 
 export async function deleteAllSMS() {

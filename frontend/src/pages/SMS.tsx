@@ -9,7 +9,7 @@ export default function SMS() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
-  const [selected, setSelected] = useState<number | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
   const [autoRefresh, setAutoRefresh] = useState(true)
 
   const refresh = useCallback(async () => {
@@ -32,12 +32,15 @@ export default function SMS() {
     return () => clearInterval(t)
   }, [refresh, autoRefresh])
 
-  const handleDelete = async (idx: number, storage?: string) => {
+  const messageKey = (m: SMSMessage) => m.id || `${m.index}-${m.timestamp}-${m.number}-${m.text}`
+
+  const handleDelete = async (message: SMSMessage) => {
     if (!confirm('确认删除这条短信？')) return
-    setBusy(`del-${idx}`)
+    const key = messageKey(message)
+    setBusy(`del-${key}`)
     try {
-      await deleteSMS(idx, storage)
-      setMessages((m) => m.filter((x) => x.index !== idx))
+      await deleteSMS(message)
+      setMessages((m) => m.filter((x) => messageKey(x) !== key))
       setSelected(null)
     } catch (e: any) {
       setError(e.response?.data?.error ?? '删除失败')
@@ -139,16 +142,17 @@ export default function SMS() {
           <div className="space-y-3">
             {messages.map((m) => {
               const isSent = m.state === 'sent'
+              const key = messageKey(m)
               return (
                 <Card
-                  key={m.index}
+                  key={key}
                   className={cn(
                     'p-4 cursor-pointer transition',
-                    selected === m.index ? 'border-accent-blue/50' : 'hover:border-bg-hover',
+                    selected === key ? 'border-accent-blue/50' : 'hover:border-bg-hover',
                   )}
                   >
                   <div
-                    onClick={() => setSelected(selected === m.index ? null : m.index)}
+                    onClick={() => setSelected(selected === key ? null : key)}
                   >
                     <div className="flex items-start gap-3">
                       <div className={cn(
@@ -168,20 +172,20 @@ export default function SMS() {
                         </div>
                         <p className={cn(
                           'text-sm text-gray-300 mt-1 whitespace-pre-wrap break-words',
-                          selected !== m.index && 'line-clamp-2',
+                          selected !== key && 'line-clamp-2',
                         )}>
                           {m.text || '(空短信)'}
                         </p>
-                        {selected === m.index && (
+                        {selected === key && (
                           <div className="flex items-center gap-3 mt-3 pt-3 border-t border-bg-border">
                             <span className="text-xs text-muted">状态: {m.state || '-'}</span>
                             {m.smsc && <span className="text-xs text-muted">SMSC: {m.smsc}</span>}
                             <button
-                              onClick={(e) => { e.stopPropagation(); handleDelete(m.index, m.storage) }}
+                              onClick={(e) => { e.stopPropagation(); handleDelete(m) }}
                               className="ml-auto text-xs text-red-400 hover:text-red-300 flex items-center gap-1"
-                              disabled={busy === `del-${m.index}`}
+                              disabled={busy === `del-${key}`}
                             >
-                              <Trash2 size={13} /> {busy === `del-${m.index}` ? '删除中…' : '删除'}
+                              <Trash2 size={13} /> {busy === `del-${key}` ? '删除中…' : '删除'}
                             </button>
                           </div>
                         )}

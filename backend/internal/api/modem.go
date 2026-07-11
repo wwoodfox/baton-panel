@@ -99,6 +99,7 @@ func (h *ModemHandler) InitSMS(c *gin.Context) {
 // DeleteSMS POST /api/modem/sms/delete {index: 12}
 func (h *ModemHandler) DeleteSMS(c *gin.Context) {
 	var req struct {
+		ID      string `json:"id"`
 		Index   int    `json:"index"`
 		Storage string `json:"storage"`
 	}
@@ -106,7 +107,7 @@ func (h *ModemHandler) DeleteSMS(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
 		return
 	}
-	if err := h.svc.DeleteSMS(req.Index, req.Storage); err != nil {
+	if err := h.svc.DeleteSMS(req.ID, req.Index, req.Storage); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}

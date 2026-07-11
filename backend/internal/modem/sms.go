@@ -10,6 +10,7 @@ import (
 
 // SMS 描述一条短信。
 type SMS struct {
+	ID        string `json:"id"`
 	Index     int    `json:"index"`
 	Path      string `json:"path"`
 	Number    string `json:"number"`    // 发送方号码
@@ -115,9 +116,9 @@ func smsIndexFromPath(path string) int {
 }
 
 // DeleteSMS 删除指定短信。优先走 listener 缓存，回退 mmcli。
-func (s *Service) DeleteSMS(smsIdx int, storage string) error {
+func (s *Service) DeleteSMS(id string, smsIdx int, storage string) error {
 	if s.listener != nil {
-		s.listener.Delete(smsIdx)
+		s.listener.Delete(id, smsIdx)
 	}
 	_, err := run("mmcli", "-s", strconv.Itoa(smsIdx), "--delete")
 	return err
@@ -146,7 +147,7 @@ func (s *Service) DeleteAllSMS() (int, error) {
 	}
 	deleted := 0
 	for _, sms := range list {
-		if err := s.DeleteSMS(sms.Index, sms.Storage); err == nil {
+		if err := s.DeleteSMS(sms.ID, sms.Index, sms.Storage); err == nil {
 			deleted++
 		}
 	}
@@ -159,7 +160,7 @@ func sortSMSByTimeDesc(list []SMS) {
 	// 简单冒泡：稳定且数据量小
 	for i := 0; i < len(list); i++ {
 		for j := i + 1; j < len(list); j++ {
-			if parseSMSTime(list[i].Timestamp).After(parseSMSTime(list[j].Timestamp)) {
+			if parseSMSTime(list[j].Timestamp).After(parseSMSTime(list[i].Timestamp)) {
 				list[i], list[j] = list[j], list[i]
 			}
 		}

@@ -2,6 +2,7 @@ package modem
 
 import (
 	"context"
+	"crypto/sha1"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,7 +18,7 @@ import (
 // 并辅以 15 秒轮询兜底，把收到的短信持久化到 JSON 文件。
 type SMSListener struct {
 	mu        sync.RWMutex
-	cache     map[int]SMS // 内存缓存，index → SMS
+	cache     map[string]SMS // 内存缓存，stable ID → SMS
 	cacheFile string
 	modemPath dbus.ObjectPath
 	stop      context.CancelFunc
@@ -36,7 +37,7 @@ const (
 // "/org/freedesktop/ModemManager1/Modem/0"。
 func NewSMSListener(cacheFile, modemPath string) *SMSListener {
 	l := &SMSListener{
-		cache:     make(map[int]SMS),
+		cache:     make(map[string]SMS),
 		cacheFile: cacheFile,
 		modemPath: dbus.ObjectPath(modemPath),
 	}
@@ -149,15 +150,10 @@ func (l *SMSListener) ingestSMS(conn *dbus.Conn, path dbus.ObjectPath, live bool
 		return
 	}
 
-	l.mu.Lock()
-	if existing, ok := l.cache[sms.Index]; ok {
-		sms = mergeSMSFields(existing, sms)
-	}
 	if live && sms.Timestamp == "" {
 		sms.Timestamp = time.Now().Format("2006-01-02T15:04:05Z07:00")
 	}
-	l.cache[sms.Index] = sms
-	l.mu.Unlock()
+	l.upsert(sms)
 	l.save()
 
 	// live 收到后延迟删除（避免 ModemManager 一直占着 SMS 对象）
@@ -167,6 +163,18 @@ func (l *SMSListener) ingestSMS(conn *dbus.Conn, path dbus.ObjectPath, live bool
 			conn.Object(mmService, p).Call(mmMessaging+".Delete", 0)
 		}(path)
 	}
+}
+
+func (l *SMSListener) upsert(sms SMS) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	id := smsStableID(sms)
+	sms.ID = id
+	if existing, ok := l.cache[id]; ok {
+		sms = mergeSMSFields(existing, sms)
+		sms.ID = id
+	}
+	l.cache[id] = sms
 }
 
 func readSMSDBusProperties(obj dbus.BusObject) (map[string]dbus.Variant, error) {
@@ -347,6 +355,9 @@ func (l *SMSListener) GetAll() []SMS {
 	defer l.mu.RUnlock()
 	list := make([]SMS, 0, len(l.cache))
 	for _, s := range l.cache {
+		if s.ID == "" {
+			s.ID = smsStableID(s)
+		}
 		list = append(list, s)
 	}
 	sortSMSByTimeDesc(list)
@@ -354,9 +365,17 @@ func (l *SMSListener) GetAll() []SMS {
 }
 
 // Delete 从缓存删除一条。
-func (l *SMSListener) Delete(idx int) {
+func (l *SMSListener) Delete(id string, idx int) {
 	l.mu.Lock()
-	delete(l.cache, idx)
+	if id != "" {
+		delete(l.cache, id)
+	} else {
+		for key, sms := range l.cache {
+			if sms.Index == idx {
+				delete(l.cache, key)
+			}
+		}
+	}
 	l.mu.Unlock()
 	l.save()
 }
@@ -365,7 +384,7 @@ func (l *SMSListener) Delete(idx int) {
 func (l *SMSListener) DeleteAll() int {
 	l.mu.Lock()
 	n := len(l.cache)
-	l.cache = make(map[int]SMS)
+	l.cache = make(map[string]SMS)
 	l.mu.Unlock()
 	l.save()
 	return n
@@ -382,6 +401,9 @@ func (l *SMSListener) save() {
 	l.mu.RLock()
 	list := make([]SMS, 0, len(l.cache))
 	for _, s := range l.cache {
+		if s.ID == "" {
+			s.ID = smsStableID(s)
+		}
 		list = append(list, s)
 	}
 	l.mu.RUnlock()
@@ -407,7 +429,24 @@ func (l *SMSListener) load() {
 	}
 	l.mu.Lock()
 	for _, s := range list {
-		l.cache[s.Index] = s
+		if s.ID == "" {
+			s.ID = smsStableID(s)
+		}
+		l.cache[s.ID] = s
 	}
 	l.mu.Unlock()
+}
+
+func smsStableID(s SMS) string {
+	parts := []string{
+		normalizeSMSTimestamp(s.Timestamp),
+		strings.TrimSpace(s.Number),
+		strings.TrimSpace(s.Text),
+	}
+	raw := strings.Join(parts, "\x00")
+	if strings.Trim(raw, "\x00 ") == "" {
+		raw = strings.TrimSpace(s.Path)
+	}
+	sum := sha1.Sum([]byte(raw))
+	return fmt.Sprintf("sms-%x", sum[:])
 }
