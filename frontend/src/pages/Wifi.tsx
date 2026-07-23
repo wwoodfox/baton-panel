@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react'
-import { Wifi, WifiOff, RefreshCw, Power, Smartphone, Radio } from 'lucide-react'
+import { Wifi, WifiOff, RefreshCw, Power, Smartphone, Radio, Ban } from 'lucide-react'
 import { Card, Page, PageHeader } from '@/components/ui/Card'
-import { getStatus, getDevices, start as startAP, stop as stopAP, restart as restartAP, type Hotspot, type ConnectedDevice } from '@/api/wifi'
+import { getStatus, getDevices, start as startAP, stop as stopAP, restart as restartAP, kickDevice, type Hotspot, type ConnectedDevice } from '@/api/wifi'
 import { cn, fmtBytes } from '@/lib/utils'
 
 export default function WifiPage() {
@@ -73,6 +73,21 @@ export default function WifiPage() {
       refresh()
     } catch (e: any) {
       setMsg({ ok: false, text: e.response?.data?.error ?? '重启失败' })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const handleKick = async (device: ConnectedDevice) => {
+    const name = device.hostname || device.ip || device.mac
+    if (!confirm(`确认断开设备 ${name}？设备可能会自动重连。`)) return
+    setBusy(`kick-${device.mac}`)
+    try {
+      await kickDevice(device.mac)
+      setMsg({ ok: true, text: '设备已断开' })
+      refresh()
+    } catch (e: any) {
+      setMsg({ ok: false, text: e.response?.data?.error ?? '断开失败' })
     } finally {
       setBusy('')
     }
@@ -183,6 +198,14 @@ export default function WifiPage() {
                     <div className="text-xs text-muted font-mono">↓{fmtBytes(d.rxBytes)} ↑{fmtBytes(d.txBytes)}</div>
                   )}
                 </div>
+                <button
+                  className="btn-ghost text-red-400 hover:text-red-300 shrink-0"
+                  onClick={() => handleKick(d)}
+                  disabled={busy === `kick-${d.mac}`}
+                  title="断开设备"
+                >
+                  <Ban size={14} /> {busy === `kick-${d.mac}` ? '断开中…' : '断开'}
+                </button>
               </div>
             ))}
           </div>

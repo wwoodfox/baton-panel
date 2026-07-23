@@ -22,6 +22,7 @@ func (h *WifiHandler) Register(rg *gin.RouterGroup) {
 	rg.POST("/wifi/start", h.Start)
 	rg.POST("/wifi/stop", h.Stop)
 	rg.POST("/wifi/restart", h.Restart)
+	rg.POST("/wifi/devices/:mac/kick", h.KickDevice)
 }
 
 func (h *WifiHandler) Status(c *gin.Context) {
@@ -67,6 +68,14 @@ func (h *WifiHandler) Stop(c *gin.Context) {
 
 func (h *WifiHandler) Restart(c *gin.Context) {
 	if err := h.svc.Restart(); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+func (h *WifiHandler) KickDevice(c *gin.Context) {
+	if err := h.svc.KickDevice(c.Param("mac")); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}

@@ -30,7 +30,7 @@ type Hotspot struct {
 	ConnName string `json:"connName"` // NetworkManager 连接名
 	Security string `json:"security"` // WPA2 / open
 	Channel  int    `json:"channel"`
-	IP       string `json:"ip"` // 热点网关 IP
+	IP       string `json:"ip"`   // 热点网关 IP
 	Mode     string `json:"mode"` // ap / infra
 }
 
@@ -180,6 +180,16 @@ func (s *Service) Devices() ([]ConnectedDevice, error) {
 	return devices, nil
 }
 
+// KickDevice 断开指定 MAC 的当前 WiFi 连接。设备知道密码时可能会重新连接。
+func (s *Service) KickDevice(mac string) error {
+	mac, err := normalizeMAC(mac)
+	if err != nil {
+		return err
+	}
+	_, err = run("iw", "dev", s.iface, "station", "del", mac)
+	return err
+}
+
 // ifaceIP 返回 iface 的 IPv4。
 func (s *Service) ifaceIP() string {
 	out, err := run("ip", "-4", "-o", "addr", "show", s.iface)
@@ -234,4 +244,13 @@ func parseStationMacs(out string) []string {
 		}
 	}
 	return macs
+}
+
+func normalizeMAC(mac string) (string, error) {
+	mac = strings.ToLower(strings.TrimSpace(mac))
+	re := regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
+	if !re.MatchString(mac) {
+		return "", errors.New("无效的 MAC 地址")
+	}
+	return mac, nil
 }

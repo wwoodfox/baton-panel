@@ -41,3 +41,7 @@ export async function stop() {
 export async function restart() {
   await http.post('/wifi/restart')
 }
+
+export async function kickDevice(mac: string) {
+  await http.post(`/wifi/devices/${encodeURIComponent(mac)}/kick`)
+}
