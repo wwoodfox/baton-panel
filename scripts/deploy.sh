@@ -12,7 +12,11 @@ echo "▶ 构建前端 + 后端 (linux/arm64)"
 echo "▶ 上传文件到 ${TARGET}"
 ssh "$TARGET" "mkdir -p /etc/baton-panel"
 scp "$ROOT/baton-panel" "$TARGET:/usr/local/bin/baton-panel"
-scp "$ROOT/backend/config.yaml.example" "$TARGET:/etc/baton-panel/config.yaml"
+if ! ssh "$TARGET" 'test -f /etc/baton-panel/config.yaml'; then
+  scp "$ROOT/backend/config.yaml.example" "$TARGET:/etc/baton-panel/config.yaml"
+else
+  echo "▶ 保留设备现有配置"
+fi
 scp "$ROOT/scripts/baton-panel.service" "$TARGET:/etc/systemd/system/baton-panel.service"
 
 echo "▶ 启动服务"

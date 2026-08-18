@@ -18,10 +18,13 @@ import (
 	"baton-panel/internal/config"
 	"baton-panel/internal/files"
 	"baton-panel/internal/interfaces"
+	"baton-panel/internal/location"
 	"baton-panel/internal/modem"
+	"baton-panel/internal/proxy"
 	"baton-panel/internal/service/system"
 	"baton-panel/internal/tlsutil"
 	"baton-panel/internal/wifi"
+	"baton-panel/internal/wificalling"
 	"baton-panel/internal/ws"
 	"baton-panel/web"
 )
@@ -71,10 +74,32 @@ func main() {
 	filesH := api.NewFilesHandler(filesSvc)
 	wifiSvc := wifi.New(cfg.WiFi.Iface)
 	wifiH := api.NewWifiHandler(wifiSvc)
+	wifiCallingSvc, err := wificalling.New(wificalling.DefaultConfig(cfg.WiFi.Iface))
+	if err != nil {
+		log.Printf("初始化 Wi-Fi Calling 监控失败: %v", err)
+	}
+	var wifiCallingH *api.WiFiCallingHandler
+	if wifiCallingSvc != nil {
+		wifiCallingH = api.NewWiFiCallingHandler(wifiCallingSvc)
+		go wifiCallingSvc.Run(context.Background())
+	}
 	modemSvc := modem.New()
 	modemH := api.NewModemHandler(modemSvc)
 	interfacesSvc := interfaces.NewService()
 	interfacesH := api.NewInterfacesHandler(interfacesSvc)
+	proxySvc := proxy.New(cfg.Proxy.Controller, cfg.Proxy.Selector, cfg.Proxy.Direct, cfg.Proxy.Secret, proxy.WithSystemService(cfg.Proxy.Service))
+	proxyCatalog := proxy.NewMihomoCatalog(cfg.Proxy.ConfigPath, cfg.Proxy.Selector, cfg.Proxy.Service)
+	proxyH := api.NewProxyHandler(proxySvc, proxyCatalog)
+	locationSvc, err := location.New(location.DefaultConfig(cfg.WiFi.Iface))
+	if err != nil {
+		log.Fatalf("初始化定位模块失败: %v", err)
+	}
+	if err := locationSvc.Restore(); err != nil {
+		log.Printf("定位模块恢复失败: %v", err)
+	} else if locationSvc.Status().Enabled {
+		log.Printf("  Apple 网络定位: 已恢复")
+	}
+	locationH := api.NewLocationHandler(locationSvc)
 
 	go hub.Run(dashboardPushInterval)
 
@@ -116,7 +141,7 @@ func main() {
 	r.MaxMultipartMemory = 32 << 20
 
 	handler := api.NewHandler(cfg, authSvc, web.FS())
-	handler.Register(r, statsH, hub, cfg.Terminal.Shell, filesH, wifiH, modemH, interfacesH)
+	handler.Register(r, statsH, hub, cfg.Terminal.Shell, filesH, wifiH, modemH, interfacesH, proxyH, locationH, wifiCallingH)
 
 	addr := cfg.Server.Addr
 	if env := os.Getenv("BATON_ADDR"); env != "" {

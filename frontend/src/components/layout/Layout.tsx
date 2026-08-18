@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Terminal, Settings, Wifi, HardDrive, Container, Radio, MessageSquare, LogOut, Network, PhoneIncoming } from 'lucide-react'
+import { LayoutDashboard, Terminal, Settings, Wifi, HardDrive, Container, Radio, MessageSquare, LogOut, Network, PhoneIncoming, ShieldCheck, LocateFixed, PhoneCall } from 'lucide-react'
 import { listCalls } from '@/api/modem'
 import { useAuth } from '@/store/auth'
 import { cn } from '@/lib/utils'
@@ -12,6 +12,9 @@ const nav = [
   { to: '/calls', label: '来电', icon: PhoneIncoming, end: false },
   { to: '/interfaces', label: '接口', icon: Network, end: false },
   { to: '/wifi', label: 'WiFi 热点', icon: Wifi, end: false },
+  { to: '/proxy', label: '透明代理', icon: ShieldCheck, end: false },
+  { to: '/location', label: 'Apple 定位', icon: LocateFixed, end: false },
+  { to: '/wificalling', label: 'Wi-Fi Calling', icon: PhoneCall, end: false },
   { to: '/terminal', label: '终端', icon: Terminal, end: false },
   { to: '/files', label: '文件', icon: HardDrive, end: false },
   { to: '/docker', label: 'Docker', icon: Container, end: false },

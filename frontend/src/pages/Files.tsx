@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
-import { HardDrive, Folder, File as FileIcon, Upload, Download, Trash2, Pencil, FolderPlus, ArrowLeft, Home, FileText, Send } from 'lucide-react'
+import { HardDrive, Folder, File as FileIcon, Upload, Download, Trash2, Pencil, FolderPlus, ArrowLeft, Home, FileText, Send, Copy, Check } from 'lucide-react'
 import { Card, Page, PageHeader } from '@/components/ui/Card'
 import { listFiles, getUsage, mkdir, remove, rename, uploadFile, downloadUrl, listTextMessages, createTextMessage, deleteTextMessage, type FileEntry, type DiskUsage, type TextMessage } from '@/api/files'
 import { fmtBytes, fmtTime, cn } from '@/lib/utils'
@@ -15,6 +15,7 @@ export default function Files() {
   const [textMessages, setTextMessages] = useState<TextMessage[]>([])
   const [textDraft, setTextDraft] = useState('')
   const [textSaving, setTextSaving] = useState(false)
+  const [copiedTextID, setCopiedTextID] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -99,6 +100,29 @@ export default function Files() {
       setMsg({ ok: true, text: '文字已删除' })
     } catch (err: any) {
       setMsg({ ok: false, text: err.response?.data?.error ?? '删除失败' })
+    }
+  }
+
+  const handleTextCopy = async (m: TextMessage) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(m.content)
+      } else {
+        const textarea = document.createElement('textarea')
+        textarea.value = m.content
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        const copied = document.execCommand('copy')
+        textarea.remove()
+        if (!copied) throw new Error('copy failed')
+      }
+      setCopiedTextID(m.id)
+      setMsg({ ok: true, text: '已复制到剪贴板' })
+      window.setTimeout(() => setCopiedTextID((id) => id === m.id ? null : id), 2000)
+    } catch {
+      setMsg({ ok: false, text: '复制失败，请检查浏览器权限' })
     }
   }
 
@@ -213,8 +237,19 @@ export default function Files() {
                 <div className="flex items-start gap-3">
                   <p className="text-sm text-gray-200 whitespace-pre-wrap break-words flex-1">{m.content}</p>
                   <button
+                    type="button"
+                    onClick={() => handleTextCopy(m)}
+                    className="text-muted hover:text-accent-cyan p-1 shrink-0"
+                    aria-label="复制文字"
+                    title="复制文字"
+                  >
+                    {copiedTextID === m.id ? <Check size={14} className="text-green-400" /> : <Copy size={14} />}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleTextDelete(m)}
                     className="text-muted hover:text-red-400 p-1 shrink-0"
+                    aria-label="删除文字"
                     title="删除文字"
                   >
                     <Trash2 size={14} />

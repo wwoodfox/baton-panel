@@ -14,6 +14,16 @@ type Config struct {
 	TLS      TLSConfig      `yaml:"tls"`
 	Files    FilesConfig    `yaml:"files"`
 	WiFi     WiFiConfig     `yaml:"wifi"`
+	Proxy    ProxyConfig    `yaml:"proxy"`
+}
+
+type ProxyConfig struct {
+	Controller string `yaml:"controller"`
+	Selector   string `yaml:"selector"`
+	Direct     string `yaml:"direct"`
+	Secret     string `yaml:"secret"`
+	Service    string `yaml:"service"`
+	ConfigPath string `yaml:"config_path"`
 }
 
 type WiFiConfig struct {
@@ -40,10 +50,10 @@ type TLSConfig struct {
 }
 
 type AuthConfig struct {
-	Username    string `yaml:"username"`
-	Password    string `yaml:"password"` // bcrypt hash
-	JWTSecret   string `yaml:"jwt_secret"`
-	MustChange  bool   `yaml:"must_change"` // 首次登录强制改密
+	Username   string `yaml:"username"`
+	Password   string `yaml:"password"` // bcrypt hash
+	JWTSecret  string `yaml:"jwt_secret"`
+	MustChange bool   `yaml:"must_change"` // 首次登录强制改密
 }
 
 type TerminalConfig struct {
@@ -79,6 +89,13 @@ func Default() *Config {
 		WiFi: WiFiConfig{
 			Iface: "wlan0",
 		},
+		Proxy: ProxyConfig{
+			Controller: "http://127.0.0.1:9090",
+			Selector:   "proxy",
+			Direct:     "direct",
+			Service:    "mihomo",
+			ConfigPath: "/etc/mihomo/config.yaml",
+		},
 	}
 }
 
@@ -91,7 +108,7 @@ func Load(path string) (*Config, error) {
 		}
 		return nil, err
 	}
-	var c Config
+	c := *Default()
 	if err := yaml.Unmarshal(data, &c); err != nil {
 		return nil, err
 	}

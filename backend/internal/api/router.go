@@ -25,8 +25,8 @@ func NewHandler(cfg *config.Config, authSvc *auth.Service, webFS fs.FS) *Handler
 
 // Register 把所有路由挂到 r 上。
 // statsH 提供单次快照；hub 提供仪表盘 WS 推送；termShell 用于终端 WS。
-// filesH/wifiH/modemH 为各模块 handler，可为 nil（未启用）。
-func (h *Handler) Register(r *gin.Engine, statsH *StatsHandler, hub *ws.Hub, termShell string, filesH *FilesHandler, wifiH *WifiHandler, modemH *ModemHandler, interfacesH *InterfacesHandler) {
+// filesH/wifiH/modemH/proxyH 为各模块 handler，可为 nil（未启用）。
+func (h *Handler) Register(r *gin.Engine, statsH *StatsHandler, hub *ws.Hub, termShell string, filesH *FilesHandler, wifiH *WifiHandler, modemH *ModemHandler, interfacesH *InterfacesHandler, proxyH *ProxyHandler, locationH *LocationHandler, wifiCallingH *WiFiCallingHandler) {
 	api := r.Group("/api")
 	{
 		api.POST("/login", h.Login)
@@ -47,6 +47,16 @@ func (h *Handler) Register(r *gin.Engine, statsH *StatsHandler, hub *ws.Hub, ter
 		}
 		if interfacesH != nil {
 			interfacesH.Register(authed)
+		}
+		if proxyH != nil {
+			proxyH.Register(authed)
+		}
+		if locationH != nil {
+			locationH.Register(authed)
+			locationH.RegisterDownload(api, h.WSAuth())
+		}
+		if wifiCallingH != nil {
+			wifiCallingH.Register(authed)
 		}
 	}
 

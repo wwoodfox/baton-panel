@@ -24,3 +24,11 @@ files:
 
 wifi:
   iface: "wlan0"          # 热点接口
+
+proxy:
+  controller: "http://127.0.0.1:9090"  # Mihomo Clash API，仅监听本机
+  selector: "proxy"                     # Mihomo 选择器标签
+  direct: "direct"                      # 未配置 service 时的兼容直连出口标签
+  secret: ""                            # Clash API 密钥（可选）
+  service: "mihomo"                     # 开关会实际启停此 systemd 服务
+  config_path: "/etc/mihomo/config.yaml" # Mihomo 节点配置，供面板导入和删除节点
