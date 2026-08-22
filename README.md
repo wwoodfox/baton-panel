@@ -1,107 +1,110 @@
-# Baton Panel
+# Router Panel for DD-WRT
 
-本腾 U4（高通 410 / MSM8917）棒子的 Web 管理面板，适配已刷 Debian 的设备。
+`ddwrt-r7000p` is the Netgear R7000P DD-WRT variant of Baton Panel. It runs as
+one embedded Go binary on Linux ARMv7 and manages the router without systemd.
 
-单二进制部署，前端资源通过 `embed.FS` 打包进后端可执行文件，运行时常驻内存目标 < 60MB，适合 1GB 内存的棒子。
+This branch removes the cellular and hotspot management surface that does not
+exist on the router: 4G Modem, SMS, calls, and hotspot settings. Dashboard,
+interfaces, files, terminal, system tools, Apple location, Wi-Fi Calling
+observation, and the Mihomo proxy panel remain available.
 
-## 技术栈
+## Verified Router Facts
 
-- **后端**：Go 1.22 + Gin + gopsutil + gorilla/websocket + creack/pty
-- **前端**：React 18 + Vite + TypeScript + TailwindCSS + Recharts + xterm.js
-- **界面**：现代深色科技风（深蓝黑底 + 青蓝渐变 + 毛玻璃卡片）
+The target router currently runs DD-WRT `r65953` on `armv7l`:
 
-## 功能
+- `eth1` is the 2.4GHz AP and `eth2` is the 5GHz AP.
+- Both radios are initially members of `br0` on `192.168.1.0/24`.
+- The firmware has no usable TPROXY or `physdev` kernel extension, so it cannot
+  safely distinguish 5GHz clients while both radios share one bridge.
+- `/` is a full read-only squashfs image. Install the panel on persistent
+  `/opt` (recommended: USB storage) or an enabled writable `/jffs` volume.
 
-### Phase 1（当前版本）
-- **登录认证**：单用户 + JWT，首次登录强制改密
-- **仪表盘**：CPU/内存/温度/磁盘/网络 实时图表（WebSocket 每 5 秒推送）
-- **接口管理**：网络接口、默认路由、IP、流量与 USB 设备只读查看
-- **来电提醒**：只读展示当前来电、未接来电和最近通话
-- **文件管理**：文件上传下载、目录管理、局域网共享文字消息
-- **终端**：基于 xterm.js + pty 的 Web Shell
-- **系统**：密码修改、重启/关机
+The proxy implementation therefore uses a dedicated 5GHz bridge (`br1`) and
+Mihomo TUN policy routing. Only source traffic from the `br1` subnet is routed
+to the Mihomo TUN device. The existing 2.4GHz `br0` network is not changed.
 
-### Phase 2（规划中）
-- 4G Modem 管理（AT 命令 + 拨号）
-- WiFi 热点管理（hostapd）
-- 文件管理器
-- Docker 面板
+## Required DD-WRT Network Layout
 
-## 构建
+Configure this in DD-WRT before deploying the proxy:
 
-```bash
-# 一键构建（默认交叉编译 linux/arm64）
-./scripts/build.sh
+1. In **Setup -> Networking**, create bridge `br1` with `192.168.50.1/24`.
+2. Move the verified 5GHz interface `eth2` from `br0` to `br1`.
+3. Enable a DHCP range for `br1`, for example `192.168.50.64` through
+   `192.168.50.253`.
+4. Keep `eth1` on the existing `br0` bridge and its `192.168.1.0/24` DHCP
+   range unchanged.
 
-# 仅本地调试构建（darwin/arm64）
-cd backend && CGO_ENABLED=0 go build -o baton-panel ./cmd/baton-panel
-```
+After applying the DD-WRT configuration, `brctl show` should place `eth1` on
+`br0` and `eth2` on `br1`. If a different subnet is used, update
+`scripts/ddwrt/mihomo.env` before deployment.
 
-构建产物：项目根目录的 `baton-panel` 单二进制（约 14MB）。
-
-## 部署到棒子
-
-```bash
-# 1. 拷贝二进制和配置
-scp baton-panel root@<棒子IP>:/usr/local/bin/
-scp backend/config.yaml.example root@<棒子IP>:/etc/baton-panel/config.yaml
-scp scripts/baton-panel.service root@<棒子IP>:/etc/systemd/system/
-
-# 2. 在棒子上启动
-ssh root@<棒子IP>
-systemctl daemon-reload
-systemctl enable --now baton-panel
-
-# 3. 访问
-# 浏览器打开 http://<棒子IP>:8080
-# 默认账号 admin / admin（首次登录强制改密）
-```
-
-## 本地开发
+## Build
 
 ```bash
-# 终端 1：后端
-cd backend && go run ./cmd/baton-panel
-
-# 终端 2：前端（带代理到后端 8080）
-cd frontend && npm run dev
-# 访问 http://localhost:5173
+./scripts/build-ddwrt.sh
+./scripts/fetch-mihomo-ddwrt.sh
 ```
 
-## 目录结构
+The CPU is ARMv7, but DD-WRT does not expose VFP in `/proc/cpuinfo`; the panel
+therefore builds as `linux/arm` with `GOARM=5` for compatibility. The Mihomo
+script likewise downloads the official `mihomo-linux-armv5` compatibility asset.
 
-```
-baton-panel/
-├── backend/
-│   ├── cmd/baton-panel/         # 入口
-│   ├── internal/
-│   │   ├── api/                 # HTTP 路由与 handler
-│   │   ├── auth/                # JWT 认证
-│   │   ├── config/              # YAML 配置
-│   │   ├── service/system/      # 系统指标采集
-│   │   └── ws/                  # WebSocket（仪表盘推送 + 终端）
-│   ├── web/                     # embed.FS 嵌入前端
-│   └── go.mod
-├── frontend/
-│   └── src/
-│       ├── pages/               # Dashboard / Terminal / System / Login
-│       ├── components/          # layout / ui
-│       ├── api/                 # axios + WS hook
-│       ├── store/               # zustand
-│       └── lib/                 # 工具函数
-├── scripts/
-│   ├── build.sh                 # 一键构建
-│   └── baton-panel.service      # systemd unit
-└── README.md
+## Deploy
+
+The deploy script refuses to use volatile `/tmp`; create and mount a writable
+persistent target first. USB-backed `/opt/baton-panel` is recommended.
+
+```bash
+BATON_DDWRT_HOME=/opt/baton-panel ./scripts/deploy-ddwrt.sh my-ddwrt
 ```
 
-## 资源占用
+It preserves an existing `config.yaml`, `mihomo/config.yaml`, and
+`mihomo/mihomo.env`, then starts the panel at `https://192.168.1.1:8080`.
 
-在 1GB 内存的棒子上：
-- 后端进程常驻内存约 30-50MB
-- 前端单 chunk，gzip 后约 264KB
-- 无数据库依赖，配置存 YAML
+To start the panel after every router reboot, add the following command in
+**Administration -> Commands -> Save Startup**:
 
-## License
+```sh
+/opt/baton-panel/bin/ddwrt-startup
+```
 
-MIT
+## Proxy Behaviour
+
+The panel starts and stops `mihomo-control` instead of a systemd unit. On
+start it waits for Mihomo's `Mihomo` TUN device and installs:
+
+- `ip rule from 192.168.50.0/24 lookup 789`
+- a default route through the TUN device in table `789`
+- direct routes for the 5GHz bridge and the existing `br0` LAN
+
+On stop it removes only that rule and route table, returning 5GHz clients to
+the router's normal WAN path. Node add/delete and selector changes are applied
+to `/opt/baton-panel/mihomo/config.yaml` and restart Mihomo atomically.
+
+`scripts/ddwrt/mihomo.env` is the only place to change the proxy bridge,
+subnets, table, or TUN device name.
+
+## Apple Location (Optional)
+
+The Apple location module stays available for clients on `br1`. Before turning
+it on in the panel, add the following line in **Services -> Services ->
+Additional DNSMasq Options**, then save and apply the DD-WRT setting:
+
+```text
+conf-dir=/opt/baton-panel/dnsmasq
+```
+
+The deploy script creates that persistent directory. When the module is
+enabled, it writes only its own hostname override there and sends dnsmasq a
+SIGHUP; disabling it removes that one file and reloads dnsmasq again. The
+current router uses DD-WRT HTTP on port 80, so port 443 is available for the
+location TLS listener. Do not enable DD-WRT's built-in HTTPS management or
+another port-443 service while Apple location interception is enabled.
+
+## Notes
+
+- The router branch does not modify DD-WRT NVRAM, radio settings, DHCP, or
+  firewall configuration by itself.
+- The R7000P's 256MB RAM is adequate for the panel and Mihomo, but persistent
+  storage is required for binaries, node configuration, certificates, and
+  shared files.

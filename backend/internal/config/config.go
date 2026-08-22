@@ -8,6 +8,7 @@ import (
 
 // Config 是 baton-panel 的全局配置，单 YAML 文件持久化。
 type Config struct {
+	Platform PlatformConfig `yaml:"platform"`
 	Server   ServerConfig   `yaml:"server"`
 	Auth     AuthConfig     `yaml:"auth"`
 	Terminal TerminalConfig `yaml:"terminal"`
@@ -17,17 +18,25 @@ type Config struct {
 	Proxy    ProxyConfig    `yaml:"proxy"`
 }
 
+// PlatformConfig describes the host operating system integration.
+// The DD-WRT build uses command-based lifecycle control instead of systemd.
+type PlatformConfig struct {
+	Kind string `yaml:"kind"`
+}
+
 type ProxyConfig struct {
 	Controller string `yaml:"controller"`
 	Selector   string `yaml:"selector"`
 	Direct     string `yaml:"direct"`
 	Secret     string `yaml:"secret"`
 	Service    string `yaml:"service"`
+	Manager    string `yaml:"manager"`
+	Command    string `yaml:"command"`
 	ConfigPath string `yaml:"config_path"`
 }
 
 type WiFiConfig struct {
-	Iface string `yaml:"iface"` // 热点接口，默认 wlan0
+	Iface string `yaml:"iface"` // 客户端网段所在接口，默认 wlan0
 }
 
 type FilesConfig struct {
@@ -65,7 +74,8 @@ type TerminalConfig struct {
 // Default 返回内置默认配置。首次启动无配置文件时使用。
 func Default() *Config {
 	return &Config{
-		Server: ServerConfig{Addr: ":8080"},
+		Platform: PlatformConfig{Kind: "baton"},
+		Server:   ServerConfig{Addr: ":8080"},
 		Auth: AuthConfig{
 			Username:   "admin",
 			Password:   "", // 启动时若空则用 admin 的 bcrypt hash 占位
@@ -94,6 +104,7 @@ func Default() *Config {
 			Selector:   "proxy",
 			Direct:     "direct",
 			Service:    "mihomo",
+			Manager:    "systemd",
 			ConfigPath: "/etc/mihomo/config.yaml",
 		},
 	}

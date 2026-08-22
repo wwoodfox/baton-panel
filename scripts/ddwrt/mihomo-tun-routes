@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+
+BASE_DIR="${BATON_DDWRT_HOME:-/opt/baton-panel}"
+ENV_FILE="$BASE_DIR/mihomo/mihomo.env"
+[ -r "$ENV_FILE" ] && . "$ENV_FILE"
+
+PROXY_INTERFACE="${PROXY_INTERFACE:-br1}"
+PROXY_CIDR="${PROXY_CIDR:-192.168.50.0/24}"
+BYPASS_INTERFACE="${BYPASS_INTERFACE:-br0}"
+BYPASS_CIDR="${BYPASS_CIDR:-192.168.1.0/24}"
+TUN_DEVICE="${TUN_DEVICE:-Mihomo}"
+ROUTE_TABLE="${ROUTE_TABLE:-789}"
+ROUTE_PRIORITY="${ROUTE_PRIORITY:-17890}"
+
+remove() {
+  while ip rule del pref "$ROUTE_PRIORITY" 2>/dev/null; do :; done
+  ip route flush table "$ROUTE_TABLE" 2>/dev/null || true
+}
+
+apply() {
+  [ -d "/sys/class/net/$PROXY_INTERFACE" ] || { echo "未找到 5GHz 网桥 $PROXY_INTERFACE" >&2; exit 1; }
+  [ -d "/sys/class/net/$TUN_DEVICE" ] || { echo "未找到 Mihomo TUN 接口 $TUN_DEVICE" >&2; exit 1; }
+  remove
+  ip route replace "$PROXY_CIDR" dev "$PROXY_INTERFACE" table "$ROUTE_TABLE"
+  [ -z "$BYPASS_CIDR" ] || ip route replace "$BYPASS_CIDR" dev "$BYPASS_INTERFACE" table "$ROUTE_TABLE"
+  ip route replace default dev "$TUN_DEVICE" table "$ROUTE_TABLE"
+  ip rule add pref "$ROUTE_PRIORITY" from "$PROXY_CIDR" table "$ROUTE_TABLE"
+}
+
+case "${1:-}" in
+  apply) apply ;;
+  remove) remove ;;
+  *) echo "usage: $0 {apply|remove}" >&2; exit 2 ;;
+esac

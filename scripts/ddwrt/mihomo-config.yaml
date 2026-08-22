@@ -1,0 +1,26 @@
+mixed-port: 7890
+external-controller: 127.0.0.1:9090
+mode: rule
+log-level: warning
+ipv6: false
+
+tun:
+  enable: true
+  device: Mihomo
+  stack: gvisor
+  auto-route: false
+  auto-redirect: false
+  strict-route: false
+
+proxies:
+  - name: direct
+    type: direct
+
+proxy-groups:
+  - name: proxy
+    type: select
+    proxies:
+      - direct
+
+rules:
+  - MATCH,proxy

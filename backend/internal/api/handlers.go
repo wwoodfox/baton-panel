@@ -22,8 +22,8 @@ func (h *Handler) Login(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"token":      token,
-		"username":   req.Username,
+		"token":       token,
+		"username":    req.Username,
 		"must_change": h.auth.MustChange(),
 	})
 }
@@ -60,7 +60,7 @@ func (h *Handler) Power(c *gin.Context) {
 	}
 	// 异步执行，避免阻塞 HTTP 响应
 	go func() {
-		_ = powerAction(req.Action)
+		_ = powerAction(h.cfg.Platform.Kind, req.Action)
 	}()
 	c.JSON(http.StatusOK, gin.H{"ok": true, "action": req.Action})
 }

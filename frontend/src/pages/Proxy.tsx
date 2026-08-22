@@ -1,21 +1,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeftRight, CheckCircle2, CircleOff, MonitorSmartphone, Plus, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react'
+import { ArrowLeftRight, CheckCircle2, CircleOff, Plus, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react'
 import { Card, Page, PageHeader } from '@/components/ui/Card'
 import {
   addProxyNode,
-  addDirectClient as addProxyDirectClient,
-  deleteDirectClient as deleteProxyDirectClient,
   deleteProxyNode,
-  getDirectClients,
   getProxyNodes,
   getProxyStatus,
   selectProxy,
   setProxyEnabled,
   type ProxyNode,
   type ProxyStatus,
-  type DirectClient,
 } from '@/api/proxy'
-import { getDevices, type ConnectedDevice } from '@/api/wifi'
 import { cn } from '@/lib/utils'
 
 const typeLabels: Record<string, string> = {
@@ -32,34 +27,25 @@ const typeLabels: Record<string, string> = {
 export default function ProxyPage() {
   const [status, setStatus] = useState<ProxyStatus | null>(null)
   const [nodes, setNodes] = useState<ProxyNode[]>([])
-  const [directClients, setDirectClients] = useState<DirectClient[]>([])
-  const [devices, setDevices] = useState<ConnectedDevice[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [showAdd, setShowAdd] = useState(false)
-  const [showAddClient, setShowAddClient] = useState(false)
   const [nodeURI, setNodeURI] = useState('')
 
   const refresh = useCallback(async () => {
     setLoading(true)
     try {
-      const [nextStatus, nextNodes, nextDirectClients, nextDevices] = await Promise.all([
+      const [nextStatus, nextNodes] = await Promise.all([
         getProxyStatus(),
         getProxyNodes(),
-        getDirectClients(),
-        getDevices(),
       ])
       setStatus(nextStatus)
       setNodes(nextNodes)
-      setDirectClients(nextDirectClients)
-      setDevices(nextDevices)
       setMessage(null)
     } catch (error: any) {
       setStatus(null)
       setNodes([])
-      setDirectClients([])
-      setDevices([])
       setMessage({ ok: false, text: error.response?.data?.error ?? '代理服务不可用' })
     } finally {
       setLoading(false)
@@ -125,37 +111,6 @@ export default function ProxyPage() {
     }
   }
 
-  const setClientDirect = async (device: ConnectedDevice) => {
-    if (!device.ip) return
-    setBusy(`client-add:${device.ip}`)
-    setMessage(null)
-    try {
-      await addProxyDirectClient(device.ip)
-      setShowAddClient(false)
-      await refresh()
-      setMessage({ ok: true, text: `${device.hostname || device.ip} 已设为直连` })
-    } catch (error: any) {
-      setMessage({ ok: false, text: error.response?.data?.error ?? '添加直连客户端失败' })
-    } finally {
-      setBusy('')
-    }
-  }
-
-  const removeDirectClient = async (client: DirectClient) => {
-    if (!confirm(`确认让客户端 ${client.ip} 恢复使用代理？`)) return
-    setBusy(`client-delete:${client.ip}`)
-    setMessage(null)
-    try {
-      await deleteProxyDirectClient(client.ip)
-      await refresh()
-      setMessage({ ok: true, text: `${client.ip} 将恢复使用代理` })
-    } catch (error: any) {
-      setMessage({ ok: false, text: error.response?.data?.error ?? '移除直连客户端失败' })
-    } finally {
-      setBusy('')
-    }
-  }
-
   const toggle = async () => {
     if (!status) return
     const enabled = !status.enabled
@@ -176,7 +131,7 @@ export default function ProxyPage() {
     <>
       <PageHeader
         title="透明代理"
-        subtitle="WiFi 客户端流量"
+        subtitle="仅 5GHz 客户端流量"
         icon={<ShieldCheck size={18} />}
         actions={
           <button className="btn-ghost" onClick={refresh} disabled={loading || !!busy}>
@@ -232,6 +187,8 @@ export default function ProxyPage() {
             <div className="font-mono text-gray-200">{status?.selector || '-'}</div>
             <div className="text-xs text-muted">当前节点</div>
             <div className="font-mono text-gray-200">{status ? (status.enabled ? status.selected : 'direct') : '-'}</div>
+            <div className="text-xs text-muted">受控网络</div>
+            <div className="font-mono text-gray-200">5GHz / br1</div>
           </div>
         </Card>
 
@@ -285,46 +242,6 @@ export default function ProxyPage() {
           </div>
         </Card>
 
-        <Card>
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-2">
-              <MonitorSmartphone size={16} className="text-accent-cyan" />
-              <h3 className="text-sm font-medium text-gray-200">不走代理的客户端</h3>
-            </div>
-            <button className="btn-ghost" onClick={() => setShowAddClient(true)} disabled={!!busy}>
-              <Plus size={15} /> 添加客户端
-            </button>
-          </div>
-          <div className="divide-y divide-bg-border">
-            {!directClients.length && <p className="text-sm text-muted py-4 text-center">暂无直连客户端</p>}
-            {directClients.map((client) => {
-              const device = devices.find((item) => item.ip === client.ip)
-              const removing = busy === `client-delete:${client.ip}`
-              return (
-                <div key={client.ip} className="flex items-center gap-3 py-3">
-                  <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-bg-hover text-accent-cyan">
-                    <MonitorSmartphone size={15} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm text-gray-200 truncate">{device?.hostname || client.ip}</div>
-                    <div className="text-xs text-muted mt-0.5 font-mono truncate">{client.ip}{device?.mac ? ` · ${device.mac}` : ''}</div>
-                  </div>
-                  <span className="text-xs px-2 py-0.5 rounded-full text-accent-cyan bg-accent-cyan/10 border border-accent-cyan/30 shrink-0">直连</span>
-                  <button
-                    type="button"
-                    className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted hover:text-red-400 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40"
-                    onClick={() => removeDirectClient(client)}
-                    disabled={!!busy}
-                    aria-label={`移除 ${client.ip} 的直连规则`}
-                    title="恢复使用代理"
-                  >
-                    {removing ? <RefreshCw size={15} className="animate-spin" /> : <Trash2 size={15} />}
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-        </Card>
       </Page>
 
       {showAdd && (
@@ -365,54 +282,6 @@ export default function ProxyPage() {
         </div>
       )}
 
-      {showAddClient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="presentation">
-          <div className="w-full max-w-xl rounded-lg border border-bg-border bg-bg-card p-5 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="proxy-client-dialog-title">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 id="proxy-client-dialog-title" className="text-base font-medium text-gray-100">添加直连客户端</h2>
-              <button
-                type="button"
-                className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted hover:bg-bg-hover hover:text-gray-100"
-                onClick={() => setShowAddClient(false)}
-                aria-label="关闭"
-                title="关闭"
-                disabled={busy.startsWith('client-add:')}
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="divide-y divide-bg-border">
-              {!devices.filter((device) => device.ip && !directClients.some((client) => client.ip === device.ip)).length && (
-                <p className="text-sm text-muted py-4 text-center">暂无可添加客户端</p>
-              )}
-              {devices.filter((device) => device.ip && !directClients.some((client) => client.ip === device.ip)).map((device) => {
-                const adding = busy === `client-add:${device.ip}`
-                return (
-                  <div key={device.mac} className="flex items-center gap-3 py-3">
-                    <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-bg-hover text-accent-cyan">
-                      <MonitorSmartphone size={15} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm text-gray-200 truncate">{device.hostname || device.ip}</div>
-                      <div className="text-xs text-muted mt-0.5 font-mono truncate">{device.ip} · {device.mac}</div>
-                    </div>
-                    <button
-                      type="button"
-                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-accent-cyan hover:bg-accent-cyan/10 disabled:cursor-not-allowed disabled:opacity-40"
-                      onClick={() => setClientDirect(device)}
-                      disabled={!!busy}
-                      aria-label={`让 ${device.hostname || device.ip} 不走代理`}
-                      title="设为直连"
-                    >
-                      {adding ? <RefreshCw size={15} className="animate-spin" /> : <Plus size={16} />}
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-      )}
     </>
   )
 }

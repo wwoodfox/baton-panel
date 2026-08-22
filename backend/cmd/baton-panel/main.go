@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -19,11 +20,9 @@ import (
 	"baton-panel/internal/files"
 	"baton-panel/internal/interfaces"
 	"baton-panel/internal/location"
-	"baton-panel/internal/modem"
 	"baton-panel/internal/proxy"
 	"baton-panel/internal/service/system"
 	"baton-panel/internal/tlsutil"
-	"baton-panel/internal/wifi"
 	"baton-panel/internal/wificalling"
 	"baton-panel/internal/ws"
 	"baton-panel/web"
@@ -72,9 +71,10 @@ func main() {
 	statsH := api.NewStatsHandler(collector)
 	filesSvc := files.New(cfg.Files.Root)
 	filesH := api.NewFilesHandler(filesSvc)
-	wifiSvc := wifi.New(cfg.WiFi.Iface)
-	wifiH := api.NewWifiHandler(wifiSvc)
-	wifiCallingSvc, err := wificalling.New(wificalling.DefaultConfig(cfg.WiFi.Iface))
+	stateDir := filepath.Dir(*cfgPath)
+	wifiCallingCfg := wificalling.DefaultConfig(cfg.WiFi.Iface)
+	wifiCallingCfg.EventFile = filepath.Join(stateDir, "wificalling-events.json")
+	wifiCallingSvc, err := wificalling.New(wifiCallingCfg)
 	if err != nil {
 		log.Printf("初始化 Wi-Fi Calling 监控失败: %v", err)
 	}
@@ -83,14 +83,40 @@ func main() {
 		wifiCallingH = api.NewWiFiCallingHandler(wifiCallingSvc)
 		go wifiCallingSvc.Run(context.Background())
 	}
-	modemSvc := modem.New()
-	modemH := api.NewModemHandler(modemSvc)
 	interfacesSvc := interfaces.NewService()
 	interfacesH := api.NewInterfacesHandler(interfacesSvc)
-	proxySvc := proxy.New(cfg.Proxy.Controller, cfg.Proxy.Selector, cfg.Proxy.Direct, cfg.Proxy.Secret, proxy.WithSystemService(cfg.Proxy.Service))
-	proxyCatalog := proxy.NewMihomoCatalog(cfg.Proxy.ConfigPath, cfg.Proxy.Selector, cfg.Proxy.Service)
+	proxyOptions := []proxy.Option{proxy.WithSystemService(cfg.Proxy.Service)}
+	catalogOptions := []proxy.CatalogOption{}
+	switch strings.ToLower(strings.TrimSpace(cfg.Proxy.Manager)) {
+	case "", "systemd":
+	case "command":
+		if strings.TrimSpace(cfg.Proxy.Command) == "" {
+			log.Fatalf("代理 manager=command 时必须配置 proxy.command")
+		}
+		manager := proxy.NewCommandService(cfg.Proxy.Command)
+		proxyOptions = []proxy.Option{proxy.WithServiceManager(cfg.Proxy.Service, manager)}
+		catalogOptions = []proxy.CatalogOption{proxy.WithCatalogService(manager)}
+	default:
+		log.Fatalf("不支持的代理 manager: %s", cfg.Proxy.Manager)
+	}
+	proxySvc := proxy.New(cfg.Proxy.Controller, cfg.Proxy.Selector, cfg.Proxy.Direct, cfg.Proxy.Secret, proxyOptions...)
+	proxyCatalog := proxy.NewMihomoCatalog(cfg.Proxy.ConfigPath, cfg.Proxy.Selector, cfg.Proxy.Service, catalogOptions...)
 	proxyH := api.NewProxyHandler(proxySvc, proxyCatalog)
-	locationSvc, err := location.New(location.DefaultConfig(cfg.WiFi.Iface))
+	locationCfg := location.DefaultConfig(cfg.WiFi.Iface)
+	locationCfg.StateFile = filepath.Join(stateDir, "location.json")
+	locationCfg.EventFile = filepath.Join(stateDir, "location-events.json")
+	locationCfg.CertificateFile = filepath.Join(stateDir, "location-ca.pem")
+	locationCfg.KeyFile = filepath.Join(stateDir, "location-ca-key.pem")
+	if strings.EqualFold(strings.TrimSpace(cfg.Platform.Kind), "ddwrt") {
+		// DD-WRT loads custom dnsmasq snippets from the opt-in conf-dir described
+		// in the deployment guide, and reloads the active daemon with SIGHUP.
+		locationCfg.DNSConfigDir = filepath.Join(stateDir, "dnsmasq")
+		locationCfg.DNSPIDFile = ""
+		locationCfg.DNSService = ""
+		locationCfg.DNSReloadCommand = "killall"
+		locationCfg.DNSReloadArgs = []string{"-HUP", "dnsmasq"}
+	}
+	locationSvc, err := location.New(locationCfg)
 	if err != nil {
 		log.Fatalf("初始化定位模块失败: %v", err)
 	}
@@ -103,37 +129,6 @@ func main() {
 
 	go hub.Run(dashboardPushInterval)
 
-	// 后台探测 modem path 并启动短信/来电监听（不阻塞启动）
-	go func() {
-		// 等待 ModemManager 就绪（重启后 modem 可能要几秒才上线）
-		var modemPath string
-		for i := 0; i < 30; i++ {
-			if p, err := modemSvc.ModemPath(); err == nil {
-				modemPath = p
-				break
-			}
-			time.Sleep(2 * time.Second)
-		}
-		if modemPath == "" {
-			log.Printf("  短信监听: 未发现 modem，短信功能不可用")
-			return
-		}
-		log.Printf("  短信监听: modem path=%s", modemPath)
-
-		// 短信缓存持久化路径
-		cacheFile := filepath.Join(filepath.Dir(*cfgPath), "sms_cache.json")
-		listener := modem.NewSMSListener(cacheFile, modemPath)
-		modemSvc.SetListener(listener)
-
-		ctx, cancel := context.WithCancel(context.Background())
-		_ = cancel
-		callCacheFile := filepath.Join(filepath.Dir(*cfgPath), "call_cache.json")
-		callMonitor := modem.NewCallMonitor(callCacheFile)
-		modemSvc.SetCallMonitor(callMonitor)
-		go callMonitor.Start(ctx, modemSvc)
-		listener.Start(ctx)
-	}()
-
 	r := gin.New()
 	r.Use(gin.Recovery())
 
@@ -141,7 +136,7 @@ func main() {
 	r.MaxMultipartMemory = 32 << 20
 
 	handler := api.NewHandler(cfg, authSvc, web.FS())
-	handler.Register(r, statsH, hub, cfg.Terminal.Shell, filesH, wifiH, modemH, interfacesH, proxyH, locationH, wifiCallingH)
+	handler.Register(r, statsH, hub, cfg.Terminal.Shell, filesH, nil, nil, interfacesH, proxyH, locationH, wifiCallingH)
 
 	addr := cfg.Server.Addr
 	if env := os.Getenv("BATON_ADDR"); env != "" {
@@ -149,6 +144,7 @@ func main() {
 	}
 
 	log.Printf("baton-panel 启动中...")
+	log.Printf("  平台: %s", cfg.Platform.Kind)
 	log.Printf("  监听地址: %s", addr)
 	log.Printf("  配置文件: %s", *cfgPath)
 	log.Printf("  默认账号: %s (首次登录强制改密=%v)", cfg.Auth.Username, cfg.Auth.MustChange)

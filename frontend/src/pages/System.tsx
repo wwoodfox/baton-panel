@@ -103,7 +103,7 @@ export default function System() {
               <Power size={15} /> 关机
             </button>
           </div>
-          <p className="text-xs text-muted mt-3">操作通过 systemctl 执行，需 root 权限。</p>
+          <p className="text-xs text-muted mt-3">操作需要路由器 root 权限。</p>
         </Card>
       </Page>
     </>

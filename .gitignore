@@ -2,6 +2,7 @@
 
 # Local build outputs
 /baton-panel
+/dist/
 /frontend/dist/
 /frontend/*.tsbuildinfo
 /frontend/vite.config.js

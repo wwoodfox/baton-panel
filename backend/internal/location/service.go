@@ -85,16 +85,18 @@ type Event struct {
 }
 
 type Config struct {
-	StateFile       string
-	EventFile       string
-	CertificateFile string
-	KeyFile         string
-	DNSConfigDir    string
-	DNSService      string
-	DNSPIDFile      string
-	WiFiInterface   string
-	ListenAddr      string
-	UpstreamDNS     string
+	StateFile        string
+	EventFile        string
+	CertificateFile  string
+	KeyFile          string
+	DNSConfigDir     string
+	DNSService       string
+	DNSPIDFile       string
+	DNSReloadCommand string
+	DNSReloadArgs    []string
+	WiFiInterface    string
+	ListenAddr       string
+	UpstreamDNS      string
 }
 
 func DefaultConfig(wifiInterface string) Config {
@@ -461,6 +463,13 @@ func reloadService(ctx context.Context, service string) error {
 }
 
 func (s *Service) reloadDNS(ctx context.Context) error {
+	if s.cfg.DNSReloadCommand != "" {
+		output, err := exec.CommandContext(ctx, s.cfg.DNSReloadCommand, s.cfg.DNSReloadArgs...).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("重载热点 DNS 配置失败: %s", strings.TrimSpace(string(output)))
+		}
+		return nil
+	}
 	if s.cfg.DNSPIDFile == "" {
 		return reloadService(ctx, s.cfg.DNSService)
 	}

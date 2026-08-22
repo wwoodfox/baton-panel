@@ -5,10 +5,6 @@ import Dashboard from '@/pages/Dashboard'
 import Terminal from '@/pages/Terminal'
 import System from '@/pages/System'
 import Files from '@/pages/Files'
-import WifiPage from '@/pages/Wifi'
-import ModemPage from '@/pages/Modem'
-import SMS from '@/pages/SMS'
-import CallsPage from '@/pages/Calls'
 import InterfacesPage from '@/pages/Interfaces'
 import ProxyPage from '@/pages/Proxy'
 import LocationPage from '@/pages/Location'
@@ -35,11 +31,7 @@ export default function App() {
         }
       >
         <Route index element={<Dashboard />} />
-        <Route path="modem" element={<ModemPage />} />
-        <Route path="sms" element={<SMS />} />
-        <Route path="calls" element={<CallsPage />} />
         <Route path="interfaces" element={<InterfacesPage />} />
-        <Route path="wifi" element={<WifiPage />} />
         <Route path="proxy" element={<ProxyPage />} />
         <Route path="location" element={<LocationPage />} />
         <Route path="wificalling" element={<WifiCallingPage />} />
