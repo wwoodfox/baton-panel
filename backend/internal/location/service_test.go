@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/pem"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -117,6 +118,26 @@ func TestEventsPersistAndCanBeCleared(t *testing.T) {
 	}
 	if events := restarted.Events(); len(events) != 0 {
 		t.Fatalf("events after clear = %+v", events)
+	}
+}
+
+func TestCorruptEventHistoryDoesNotPreventStartup(t *testing.T) {
+	dir := t.TempDir()
+	eventFile := filepath.Join(dir, "events.json")
+	if err := os.WriteFile(eventFile, []byte("\x00\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	svc, err := New(Config{StateFile: filepath.Join(dir, "state.json"), EventFile: eventFile, WiFiInterface: "lo"})
+	if err != nil {
+		t.Fatalf("New returned error: %v", err)
+	}
+	if len(svc.Events()) != 0 {
+		t.Fatalf("events = %#v, want none", svc.Events())
+	}
+	matches, err := filepath.Glob(eventFile + ".corrupt-*")
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("corrupt history backup = %v, err=%v", matches, err)
 	}
 }
 

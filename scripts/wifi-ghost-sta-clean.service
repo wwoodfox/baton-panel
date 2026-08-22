@@ -1,0 +1,7 @@
+[Unit]
+Description=Clean unauthenticated WCN36xx WiFi AP stations
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wifi-ghost-sta-clean.sh

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check WCN36xx WiFi AP ghost stations every 10 seconds
+
+[Timer]
+OnBootSec=20
+OnUnitActiveSec=10
+AccuracySec=1
+Unit=wifi-ghost-sta-clean.service
+
+[Install]
+WantedBy=timers.target

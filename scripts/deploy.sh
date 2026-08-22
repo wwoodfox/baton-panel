@@ -18,9 +18,13 @@ else
   echo "▶ 保留设备现有配置"
 fi
 scp "$ROOT/scripts/baton-panel.service" "$TARGET:/etc/systemd/system/baton-panel.service"
+scp "$ROOT/scripts/wifi-ghost-sta-clean.sh" "$TARGET:/tmp/wifi-ghost-sta-clean.sh"
+scp "$ROOT/scripts/wifi-ghost-sta-clean.service" "$TARGET:/etc/systemd/system/wifi-ghost-sta-clean.service"
+scp "$ROOT/scripts/wifi-ghost-sta-clean.timer" "$TARGET:/etc/systemd/system/wifi-ghost-sta-clean.timer"
+ssh "$TARGET" 'install -m 0755 /tmp/wifi-ghost-sta-clean.sh /usr/local/sbin/wifi-ghost-sta-clean.sh && rm -f /tmp/wifi-ghost-sta-clean.sh'
 
 echo "▶ 启动服务"
-ssh "$TARGET" 'systemctl daemon-reload && systemctl enable --now baton-panel && sleep 1 && systemctl is-active baton-panel && echo "---" && systemctl status baton-panel --no-pager -l | head -15'
+ssh "$TARGET" 'systemctl daemon-reload && systemctl enable --now wifi-ghost-sta-clean.timer baton-panel && sleep 1 && systemctl is-active baton-panel wifi-ghost-sta-clean.timer && echo "---" && systemctl status baton-panel --no-pager -l | head -15'
 
 echo ""
 echo "✓ 部署完成，访问 http://$(ssh "$TARGET" 'hostname -I' | awk '{print $1}'):8080"

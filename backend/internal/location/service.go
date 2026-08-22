@@ -335,7 +335,12 @@ func (s *Service) load() error {
 		return fmt.Errorf("读取定位记录失败: %w", err)
 	}
 	if err := json.Unmarshal(events, &s.events); err != nil {
-		return fmt.Errorf("解析定位记录失败: %w", err)
+		// Location history is optional. Preserve a corrupt file for recovery,
+		// but never let it prevent the management panel from starting.
+		backup := s.cfg.EventFile + ".corrupt-" + time.Now().UTC().Format("20060102T150405Z")
+		_ = os.Rename(s.cfg.EventFile, backup)
+		s.events = nil
+		return nil
 	}
 	return nil
 }
