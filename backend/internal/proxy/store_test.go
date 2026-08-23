@@ -216,7 +216,7 @@ func TestParseNodeURI(t *testing.T) {
 	if stringValue(entry["client-fingerprint"]) != "chrome" || stringValue(entry["sni"]) != "edge.example.com" {
 		t.Fatalf("entry = %#v", entry)
 	}
-	if _, _, err := parseNodeURI("vless://example"); err == nil {
+	if _, _, err := parseNodeURI("trojan://secret@example.com:443"); err == nil {
 		t.Fatal("unsupported URI returned nil error")
 	}
 }
@@ -258,5 +258,35 @@ func TestParseLegacyVMessHTTPURIWithUDP(t *testing.T) {
 	}
 	if node.Tag != "legacy-uk" || node.Type != "VMess HTTP" || entry["udp"] != true || entry["tls"] != true || entry["servername"] != "edge.example.com" {
 		t.Fatalf("node=%+v entry=%#v", node, entry)
+	}
+}
+
+func TestParseSubscriptionVLESSWebSocketURI(t *testing.T) {
+	authority := base64.StdEncoding.EncodeToString([]byte(":11111111-2222-3333-4444-555555555555@ws.example.com:443"))
+	raw := "vless://" + authority + "?path=%2Fconnect&remarks=example-vless-ws&obfsParam=edge.example.com&obfs=websocket&tls=1&peer=edge.example.com&alpn=http%2F1.1&udp=1"
+	entry, node, err := parseNodeURI(raw)
+	if err != nil {
+		t.Fatalf("parseNodeURI returned error: %v", err)
+	}
+	if node.Tag != "example-vless-ws" || node.Type != "VLESS" || entry["type"] != "vless" || entry["uuid"] != "11111111-2222-3333-4444-555555555555" || entry["udp"] != true || entry["tls"] != true || entry["servername"] != "edge.example.com" {
+		t.Fatalf("node=%+v entry=%#v", node, entry)
+	}
+	wsOptions, ok := entry["ws-opts"].(map[string]any)
+	if !ok || wsOptions["path"] != "/connect" {
+		t.Fatalf("ws options = %#v", entry["ws-opts"])
+	}
+	headers, ok := wsOptions["headers"].(map[string]string)
+	if !ok || headers["Host"] != "edge.example.com" {
+		t.Fatalf("ws headers = %#v", wsOptions["headers"])
+	}
+	alpn, ok := entry["alpn"].([]string)
+	if !ok || len(alpn) != 1 || alpn[0] != "http/1.1" {
+		t.Fatalf("alpn = %#v", entry["alpn"])
+	}
+}
+
+func TestParseVLESSRejectsNonWebSocketTransport(t *testing.T) {
+	if _, _, err := parseNodeURI("vless://11111111-2222-3333-4444-555555555555@example.com:443?type=grpc"); err == nil {
+		t.Fatal("unsupported VLESS transport returned nil error")
 	}
 }

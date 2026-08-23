@@ -21,6 +21,9 @@ const typeLabels: Record<string, string> = {
   VMess: 'VMess',
   Vmess: 'VMess',
   vmess: 'VMess',
+  VLESS: 'VLESS',
+  Vless: 'VLESS',
+  vless: 'VLESS',
   Direct: '直连',
 }
 
@@ -266,7 +269,7 @@ export default function ProxyPage() {
               className="input min-h-32 resize-y font-mono leading-6"
               value={nodeURI}
               onChange={(event) => setNodeURI(event.target.value)}
-	              placeholder="vmess://... 或 hysteria2://..."
+              placeholder="vmess://...、vless://... 或 hysteria2://..."
               autoFocus
               required
               disabled={busy === 'add'}

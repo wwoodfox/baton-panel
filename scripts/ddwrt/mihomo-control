@@ -1,7 +1,13 @@
 #!/bin/sh
 set -eu
 
-BASE_DIR="${BATON_DDWRT_HOME:-/opt/baton-panel}"
+if [ -z "${BATON_DDWRT_HOME:-}" ]; then
+  SCRIPT_DIR="$(CDPATH= cd -P "$(dirname "$0")" && pwd)"
+  BASE_DIR="$(dirname "$SCRIPT_DIR")"
+else
+  BASE_DIR="$BATON_DDWRT_HOME"
+fi
+BASE_DIR="$(CDPATH= cd -P "$BASE_DIR" && pwd)"
 ENV_FILE="$BASE_DIR/mihomo/mihomo.env"
 [ -r "$ENV_FILE" ] && . "$ENV_FILE"
 
@@ -11,6 +17,7 @@ ROUTES="$BASE_DIR/bin/mihomo-tun-routes"
 PID_FILE="/tmp/baton-panel-mihomo.pid"
 LOG_FILE="/tmp/baton-panel-mihomo.log"
 TUN_DEVICE="${TUN_DEVICE:-Mihomo}"
+PROXY_INTERFACE="${PROXY_INTERFACE:-br1}"
 
 is_running() {
   [ -r "$PID_FILE" ] || return 1
@@ -35,6 +42,10 @@ start() {
     echo "Mihomo TUN、二进制或配置不可用" >&2
     return 1
   fi
+  if [ ! -d "/sys/class/net/$PROXY_INTERFACE" ]; then
+    echo "未找到代理专用网桥 $PROXY_INTERFACE，Mihomo 未启动" >&2
+    return 1
+  fi
   "$MIHOMO_BIN" -d "$BASE_DIR/mihomo" -f "$MIHOMO_CONFIG" >>"$LOG_FILE" 2>&1 &
   echo "$!" > "$PID_FILE"
   if ! wait_for_tun; then
@@ -42,7 +53,11 @@ start() {
     echo "Mihomo 未创建 TUN 接口 $TUN_DEVICE" >&2
     return 1
   fi
-  "$ROUTES" apply
+  if ! "$ROUTES" apply; then
+    stop || true
+    echo "Mihomo 路由规则安装失败，已停止并清理 TUN" >&2
+    return 1
+  fi
   if ! is_running; then
     "$ROUTES" remove || true
     echo "Mihomo 在创建 TUN 后提前退出" >&2

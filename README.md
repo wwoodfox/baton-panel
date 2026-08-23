@@ -52,7 +52,10 @@ script likewise downloads the official `mihomo-linux-armv5` compatibility asset.
 ## Deploy
 
 The deploy script refuses to use volatile `/tmp`; create and mount a writable
-persistent target first. USB-backed `/opt/baton-panel` is recommended.
+persistent target first. USB-backed storage is recommended. DD-WRT may assign
+the same USB drive a different device name such as `sda1` or `sdb1` after a
+reboot, so do not rely on that name remaining fixed. The panel resolves its
+active installation through `/tmp/baton-panel` at startup.
 
 ```bash
 BATON_DDWRT_HOME=/opt/baton-panel ./scripts/deploy-ddwrt.sh my-ddwrt
@@ -61,11 +64,23 @@ BATON_DDWRT_HOME=/opt/baton-panel ./scripts/deploy-ddwrt.sh my-ddwrt
 It preserves an existing `config.yaml`, `mihomo/config.yaml`, and
 `mihomo/mihomo.env`, then starts the panel at `https://192.168.1.1:8080`.
 
-To start the panel after every router reboot, add the following command in
-**Administration -> Commands -> Save Startup**:
+To start the panel after every router reboot, add the following script in
+**Administration -> Commands -> Save Startup**. It waits for the USB drive and
+finds the installation regardless of whether DD-WRT names it `sda1` or `sdb1`:
 
 ```sh
-/opt/baton-panel/bin/ddwrt-startup
+(
+  attempts=0
+  while [ "$attempts" -lt 90 ]; do
+    for base in /tmp/mnt/sd*/baton-panel; do
+      [ -x "$base/bin/ddwrt-startup" ] || continue
+      BATON_DDWRT_HOME="$base" "$base/bin/ddwrt-startup" >/tmp/baton-panel-startup.log 2>&1 &
+      exit 0
+    done
+    sleep 2
+    attempts=$((attempts + 1))
+  done
+) &
 ```
 
 ## Proxy Behaviour
@@ -79,7 +94,8 @@ start it waits for Mihomo's `Mihomo` TUN device and installs:
 
 On stop it removes only that rule and route table, returning 5GHz clients to
 the router's normal WAN path. Node add/delete and selector changes are applied
-to `/opt/baton-panel/mihomo/config.yaml` and restart Mihomo atomically.
+to the persistent installation's `mihomo/config.yaml` and restart Mihomo
+atomically.
 
 `scripts/ddwrt/mihomo.env` is the only place to change the proxy bridge,
 subnets, table, or TUN device name.

@@ -16,15 +16,17 @@ terminal:
   rows: 32
 
 # DD-WRT keeps its own management HTTPS listener on port 443. The panel uses a
-# separate self-signed HTTPS listener on port 8080.
+# separate self-signed HTTPS listener on port 8080. The startup control script
+# maps the detected persistent installation directory to this runtime path, so
+# USB device names such as sda1/sdb1 can change across boots safely.
 tls:
   enabled: true
-  cert_file: "/opt/baton-panel/cert.pem"
-  key_file: "/opt/baton-panel/key.pem"
+  cert_file: "/tmp/baton-panel/cert.pem"
+  key_file: "/tmp/baton-panel/key.pem"
   hosts: "192.168.1.1"
 
 files:
-  root: "/opt/baton-panel/files"
+  root: "/tmp/baton-panel/files"
 
 # br1 must be the dedicated 5GHz bridge. Its client subnet is the only one
 # routed into Mihomo; the existing 2.4GHz br0 bridge stays untouched.
@@ -38,5 +40,5 @@ proxy:
   secret: ""
   service: "mihomo"
   manager: "command"
-  command: "/opt/baton-panel/bin/mihomo-control"
-  config_path: "/opt/baton-panel/mihomo/config.yaml"
+  command: "/tmp/baton-panel/bin/mihomo-control"
+  config_path: "/tmp/baton-panel/mihomo/config.yaml"

@@ -3,6 +3,7 @@ package system
 import (
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/shirou/gopsutil/v3/cpu"
@@ -15,15 +16,15 @@ import (
 
 // Stats 是一次快照采集的所有指标，作为 WS 推送和 REST 查询的统一数据结构。
 type Stats struct {
-	Timestamp int64        `json:"ts"`
-	CPU       CPUStats     `json:"cpu"`
-	Memory    MemoryStats  `json:"mem"`
-	Load      LoadStats    `json:"load"`
-	Disks     []DiskStats  `json:"disks"`
-	Net       []NetStats   `json:"net"`
-	Temps     []TempStats  `json:"temps"`
-	Host      HostInfo     `json:"host"`
-	Uptime    uint64       `json:"uptime"`
+	Timestamp int64       `json:"ts"`
+	CPU       CPUStats    `json:"cpu"`
+	Memory    MemoryStats `json:"mem"`
+	Load      LoadStats   `json:"load"`
+	Disks     []DiskStats `json:"disks"`
+	Net       []NetStats  `json:"net"`
+	Temps     []TempStats `json:"temps"`
+	Host      HostInfo    `json:"host"`
+	Uptime    uint64      `json:"uptime"`
 }
 
 type CPUStats struct {
@@ -63,16 +64,16 @@ type NetStats struct {
 }
 
 type TempStats struct {
-	SensorKey string  `json:"sensor"`
+	SensorKey   string  `json:"sensor"`
 	Temperature float64 `json:"temp"`
 }
 
 type HostInfo struct {
-	Hostname     string `json:"hostname"`
-	OS           string `json:"os"`
-	Platform     string `json:"platform"`
-	KernelArch   string `json:"kernel_arch"`
-	KernelVer    string `json:"kernel_version"`
+	Hostname   string `json:"hostname"`
+	OS         string `json:"os"`
+	Platform   string `json:"platform"`
+	KernelArch string `json:"kernel_arch"`
+	KernelVer  string `json:"kernel_version"`
 }
 
 // Collector 采集系统指标。第一次 CPU 百分比需要先采样一次再间隔读取。
@@ -116,23 +117,7 @@ func (c *Collector) Collect() Stats {
 		s.Load.Load15 = l.Load15
 	}
 	// Disks
-	if parts, err := disk.Partitions(false); err == nil {
-		for _, p := range parts {
-			u, err := disk.Usage(p.Mountpoint)
-			if err != nil {
-				continue
-			}
-			s.Disks = append(s.Disks, DiskStats{
-				Device:      p.Device,
-				Mount:       p.Mountpoint,
-				Fstype:      p.Fstype,
-				Total:       u.Total,
-				Used:        u.Used,
-				Free:        u.Free,
-				UsedPercent: u.UsedPercent,
-			})
-		}
-	}
+	s.Disks = collectDisks(disk.Partitions, disk.Usage)
 	// Net
 	if io, err := net.IOCounters(true); err == nil {
 		for _, n := range io {
@@ -166,4 +151,53 @@ func (c *Collector) Collect() Stats {
 func hostname() string {
 	h, _ := os.Hostname()
 	return h
+}
+
+func collectDisks(partitions func(bool) ([]disk.PartitionStat, error), usage func(string) (*disk.UsageStat, error)) []DiskStats {
+	parts, err := partitions(false)
+	if err != nil {
+		return nil
+	}
+
+	disks := make([]DiskStats, 0, len(parts)+1)
+	seenMounts := make(map[string]struct{}, len(parts)+1)
+	add := func(partition disk.PartitionStat) {
+		if partition.Mountpoint == "" {
+			return
+		}
+		if _, ok := seenMounts[partition.Mountpoint]; ok {
+			return
+		}
+		stat, err := usage(partition.Mountpoint)
+		if err != nil {
+			return
+		}
+		seenMounts[partition.Mountpoint] = struct{}{}
+		disks = append(disks, DiskStats{
+			Device:      partition.Device,
+			Mount:       partition.Mountpoint,
+			Fstype:      partition.Fstype,
+			Total:       stat.Total,
+			Used:        stat.Used,
+			Free:        stat.Free,
+			UsedPercent: stat.UsedPercent,
+		})
+	}
+	for _, partition := range parts {
+		add(partition)
+	}
+
+	// DD-WRT exposes JFFS2 as a nodev filesystem. gopsutil filters it from
+	// Partitions(false), even though it is the router's persistent flash volume.
+	if _, found := seenMounts["/jffs"]; !found {
+		if all, err := partitions(true); err == nil {
+			for _, partition := range all {
+				if partition.Mountpoint == "/jffs" && strings.EqualFold(partition.Fstype, "jffs2") {
+					add(partition)
+					break
+				}
+			}
+		}
+	}
+	return disks
 }

@@ -4,6 +4,9 @@ mode: rule
 log-level: warning
 ipv6: false
 
+profile:
+  store-selected: true
+
 tun:
   enable: true
   device: Mihomo
@@ -11,6 +14,20 @@ tun:
   auto-route: false
   auto-redirect: false
   strict-route: false
+
+dns:
+  enable: true
+  ipv6: false
+  respect-rules: false
+  default-nameserver:
+    - 1.1.1.1
+    - 8.8.8.8
+  proxy-server-nameserver:
+    - 1.1.1.1
+    - 8.8.8.8
+  nameserver:
+    - 1.1.1.1
+    - 8.8.8.8
 
 proxies:
   - name: direct

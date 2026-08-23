@@ -1,16 +1,33 @@
 #!/bin/sh
 set -eu
 
-BASE_DIR="${BATON_DDWRT_HOME:-/opt/baton-panel}"
+if [ -z "${BATON_DDWRT_HOME:-}" ]; then
+  SCRIPT_DIR="$(CDPATH= cd -P "$(dirname "$0")" && pwd)"
+  BASE_DIR="$(dirname "$SCRIPT_DIR")"
+else
+  BASE_DIR="$BATON_DDWRT_HOME"
+fi
+BASE_DIR="$(CDPATH= cd -P "$BASE_DIR" && pwd)"
 BINARY="$BASE_DIR/bin/baton-panel"
 CONFIG="$BASE_DIR/config.yaml"
 PID_FILE="/tmp/baton-panel.pid"
 LOG_FILE="/tmp/baton-panel.log"
+RUNTIME_LINK="/tmp/baton-panel"
 
 is_running() {
   [ -r "$PID_FILE" ] || return 1
   pid="$(cat "$PID_FILE" 2>/dev/null || true)"
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+ensure_runtime_link() {
+  if [ -L "$RUNTIME_LINK" ]; then
+    rm -f "$RUNTIME_LINK"
+  elif [ -e "$RUNTIME_LINK" ]; then
+    echo "$RUNTIME_LINK 已存在且不是符号链接" >&2
+    return 1
+  fi
+  ln -s "$BASE_DIR" "$RUNTIME_LINK"
 }
 
 start() {
@@ -21,6 +38,7 @@ start() {
     echo "baton-panel 或配置文件不存在于 $BASE_DIR" >&2
     return 1
   fi
+  ensure_runtime_link
   "$BINARY" -config "$CONFIG" >>"$LOG_FILE" 2>&1 &
   echo "$!" > "$PID_FILE"
 }

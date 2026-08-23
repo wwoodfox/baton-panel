@@ -521,13 +521,16 @@ func parseNodeURI(raw string) (map[string]any, Node, error) {
 	if strings.HasPrefix(strings.ToLower(raw), "vmess://") {
 		return parseVMessURI(raw)
 	}
+	if strings.HasPrefix(strings.ToLower(raw), "vless://") {
+		return parseVLESSURI(raw)
+	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return nil, Node{}, fmt.Errorf("解析代理链接失败: %w", err)
 	}
 	protocol := strings.ToLower(parsed.Scheme)
 	if protocol != "hysteria2" && protocol != "anytls" {
-		return nil, Node{}, errors.New("目前仅支持 hysteria2://、anytls:// 和 vmess://（HTTP）链接")
+		return nil, Node{}, errors.New("目前仅支持 hysteria2://、anytls://、vmess://（HTTP）和 vless://（WebSocket）链接")
 	}
 	if parsed.Hostname() == "" {
 		return nil, Node{}, errors.New("代理链接缺少服务器地址")
@@ -583,7 +586,7 @@ func parseVMessURI(raw string) (map[string]any, Node, error) {
 	if entry, node, ok := parseLegacyVMess(payload); ok {
 		return entry, node, nil
 	}
-	if authority, suffix, ok := decodeVMessAuthority(payload); ok {
+	if authority, suffix, ok := decodeSubscriptionAuthority(payload); ok {
 		raw = "vmess://" + authority + suffix
 	}
 
@@ -627,10 +630,55 @@ func parseVMessURI(raw string) (map[string]any, Node, error) {
 	})
 }
 
-// Some subscription providers Base64-encode the whole VMess authority, for
-// example Base64("auto:<uuid>@host:port"), while leaving its query parameters
-// in plain text.
-func decodeVMessAuthority(payload string) (authority, suffix string, ok bool) {
+func parseVLESSURI(raw string) (map[string]any, Node, error) {
+	payload := raw[len("vless://"):]
+	if authority, suffix, ok := decodeSubscriptionAuthority(payload); ok {
+		raw = "vless://" + authority + suffix
+	}
+
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return nil, Node{}, fmt.Errorf("解析 VLESS 链接失败: %w", err)
+	}
+	if parsed.Hostname() == "" {
+		return nil, Node{}, errors.New("VLESS 链接缺少服务器地址")
+	}
+	uuid := parseVLESSCredentials(parsed.User)
+	if uuid == "" {
+		return nil, Node{}, errors.New("VLESS 链接缺少 UUID")
+	}
+	port, err := parsePort(parsed.Port())
+	if err != nil {
+		return nil, Node{}, err
+	}
+	query := parsed.Query()
+	name := firstValue(parsed.Fragment, query.Get("remarks"), query.Get("remark"))
+	if name == "" {
+		name = "vless-" + parsed.Hostname()
+	}
+	return buildVLESSNode(vlessOptions{
+		Name:           name,
+		Server:         parsed.Hostname(),
+		Port:           port,
+		UUID:           uuid,
+		Network:        firstValue(query.Get("type"), query.Get("network"), query.Get("obfs")),
+		Host:           firstValue(query.Get("host"), query.Get("obfsParam")),
+		Path:           query.Get("path"),
+		TLS:            firstValue(query.Get("security"), query.Get("tls")),
+		ServerName:     firstValue(query.Get("sni"), query.Get("servername"), query.Get("peer")),
+		ALPN:           query.Get("alpn"),
+		Fingerprint:    firstValue(query.Get("fp"), query.Get("fingerprint")),
+		SkipCertVerify: firstValue(query.Get("allowInsecure"), query.Get("insecure")),
+		Flow:           query.Get("flow"),
+		Encryption:     query.Get("encryption"),
+		PacketEncoding: firstValue(query.Get("packet-encoding"), query.Get("packetEncoding")),
+		UDP:            queryBool(query.Get("udp"), true),
+	})
+}
+
+// Some subscription providers Base64-encode the whole URI authority while
+// leaving query parameters in plain text. This supports both VMess and VLESS.
+func decodeSubscriptionAuthority(payload string) (authority, suffix string, ok bool) {
 	index := strings.IndexAny(payload, "?#")
 	encoded := payload
 	if index >= 0 {
@@ -670,6 +718,16 @@ func parseVMessCredentials(user *url.Userinfo) (cipher, uuid string) {
 		}
 	}
 	return "", raw
+}
+
+func parseVLESSCredentials(user *url.Userinfo) string {
+	if user == nil {
+		return ""
+	}
+	if password, ok := user.Password(); ok && strings.TrimSpace(password) != "" {
+		return strings.TrimSpace(password)
+	}
+	return strings.TrimSpace(user.Username())
 }
 
 func parseLegacyVMess(payload string) (map[string]any, Node, bool) {
@@ -743,7 +801,7 @@ func buildVMessNode(options vmessOptions) (map[string]any, Node, error) {
 		"cipher":           firstValue(options.Cipher, "auto"),
 		"udp":              true,
 		"network":          "http",
-		"tls":              strings.EqualFold(options.TLS, "tls") || options.TLS == "1" || strings.EqualFold(options.TLS, "true"),
+		"tls":              tlsEnabled(options.TLS),
 		"skip-cert-verify": queryBool(options.SkipCertVerify, false),
 	}
 	if serverName := strings.TrimSpace(options.ServerName); serverName != "" {
@@ -771,6 +829,70 @@ func buildVMessNode(options vmessOptions) (map[string]any, Node, error) {
 	}
 	entry["http-opts"] = httpOptions
 	return entry, Node{Tag: options.Name, Type: "VMess HTTP"}, nil
+}
+
+type vlessOptions struct {
+	Name, Server, UUID, Network, Host, Path, TLS, ServerName, ALPN, Fingerprint, SkipCertVerify, Flow, Encryption, PacketEncoding string
+	Port                                                                                                                          int
+	UDP                                                                                                                           bool
+}
+
+func buildVLESSNode(options vlessOptions) (map[string]any, Node, error) {
+	if options.Server == "" {
+		return nil, Node{}, errors.New("VLESS 链接缺少服务器地址")
+	}
+	if options.UUID == "" {
+		return nil, Node{}, errors.New("VLESS 链接缺少 UUID")
+	}
+	network := strings.ToLower(strings.TrimSpace(options.Network))
+	if network == "websocket" {
+		network = "ws"
+	}
+	if network != "ws" {
+		return nil, Node{}, errors.New("目前仅支持 VLESS WebSocket 传输节点")
+	}
+
+	path := strings.TrimSpace(options.Path)
+	if path == "" {
+		path = "/"
+	}
+	wsOptions := map[string]any{"path": path}
+	if host := strings.TrimSpace(options.Host); host != "" {
+		wsOptions["headers"] = map[string]string{"Host": host}
+	}
+
+	entry := map[string]any{
+		"name":             options.Name,
+		"type":             "vless",
+		"server":           options.Server,
+		"port":             options.Port,
+		"uuid":             options.UUID,
+		"udp":              options.UDP,
+		"tls":              tlsEnabled(options.TLS),
+		"skip-cert-verify": queryBool(options.SkipCertVerify, false),
+		"encryption":       strings.TrimSpace(options.Encryption),
+		"network":          "ws",
+		"ws-opts":          wsOptions,
+	}
+	if serverName := strings.TrimSpace(options.ServerName); serverName != "" {
+		entry["servername"] = serverName
+	}
+	if alpn := splitComma(options.ALPN); len(alpn) > 0 {
+		entry["alpn"] = alpn
+	}
+	if fingerprint := strings.TrimSpace(options.Fingerprint); fingerprint != "" {
+		entry["client-fingerprint"] = fingerprint
+	}
+	if flow := strings.TrimSpace(options.Flow); flow != "" {
+		entry["flow"] = flow
+	}
+	if encoding := strings.TrimSpace(options.PacketEncoding); encoding != "" {
+		if encoding != "packetaddr" && encoding != "xudp" {
+			return nil, Node{}, errors.New("VLESS UDP 编码仅支持 packetaddr 或 xudp")
+		}
+		entry["packet-encoding"] = encoding
+	}
+	return entry, Node{Tag: options.Name, Type: "VLESS"}, nil
 }
 
 func parsePort(value string) (int, error) {
@@ -801,6 +923,10 @@ func queryBool(value string, fallback bool) bool {
 		return parsed
 	}
 	return value == "1"
+}
+
+func tlsEnabled(value string) bool {
+	return strings.EqualFold(value, "tls") || value == "1" || strings.EqualFold(value, "true")
 }
 
 func firstValue(values ...string) string {
@@ -836,6 +962,8 @@ func displayProxyType(value string) string {
 		return "AnyTLS"
 	case "vmess":
 		return "VMess"
+	case "vless":
+		return "VLESS"
 	case "direct":
 		return "Direct"
 	default:

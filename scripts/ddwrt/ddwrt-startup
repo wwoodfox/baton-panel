@@ -1,11 +1,17 @@
 #!/bin/sh
 set -eu
 
-BASE_DIR="${BATON_DDWRT_HOME:-/opt/baton-panel}"
+if [ -z "${BATON_DDWRT_HOME:-}" ]; then
+  SCRIPT_DIR="$(CDPATH= cd -P "$(dirname "$0")" && pwd)"
+  BASE_DIR="$(dirname "$SCRIPT_DIR")"
+else
+  BASE_DIR="$BATON_DDWRT_HOME"
+fi
 i=0
 while [ ! -x "$BASE_DIR/bin/baton-panel-control" ] && [ "$i" -lt 45 ]; do
   sleep 1
   i=$((i + 1))
 done
 
-exec "$BASE_DIR/bin/baton-panel-control" start
+BASE_DIR="$(CDPATH= cd -P "$BASE_DIR" && pwd)"
+BATON_DDWRT_HOME="$BASE_DIR" exec "$BASE_DIR/bin/baton-panel-control" start
