@@ -39,6 +39,8 @@ ssh "$TARGET" "tar -xzf '$STAGE/deploy.tar.gz' -C '$STAGE' && \
   if [ ! -f /etc/baton-panel/config.yaml ]; then install -m 0600 '$STAGE/backend/config.armbian.yaml.example' /etc/baton-panel/config.yaml; fi && \
   if [ ! -f /etc/mihomo/config.yaml ]; then install -m 0600 '$STAGE/scripts/mihomo-armbian-config.yaml' /etc/mihomo/config.yaml; fi && \
   if [ ! -f /etc/default/mihomo-transparent ]; then install -m 0644 '$STAGE/scripts/mihomo-transparent.env' /etc/default/mihomo-transparent; fi && \
+  sed -i 's/^  device: Mihomo$/  device: baton-mihomo0/' /etc/mihomo/config.yaml && \
+  sed -i 's/^MIHOMO_TUN_DEVICE=Mihomo$/MIHOMO_TUN_DEVICE=baton-mihomo0/' /etc/default/mihomo-transparent && \
   rm -rf '$STAGE' && systemctl daemon-reload && systemctl enable --now baton-panel && systemctl disable --now mihomo"
 
 echo "▶ 检查部署结果"
