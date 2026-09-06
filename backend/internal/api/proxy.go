@@ -9,9 +9,10 @@ import (
 )
 
 type ProxyHandler struct {
-	svc     proxy.Controller
-	catalog proxy.Catalog
-	clients proxy.ClientPolicy
+	svc           proxy.Controller
+	catalog       proxy.Catalog
+	clients       proxy.ClientPolicy
+	subscriptions proxy.SubscriptionCatalog
 }
 
 func NewProxyHandler(svc proxy.Controller, catalogs ...proxy.Catalog) *ProxyHandler {
@@ -20,6 +21,9 @@ func NewProxyHandler(svc proxy.Controller, catalogs ...proxy.Catalog) *ProxyHand
 		handler.catalog = catalogs[0]
 		if clients, ok := catalogs[0].(proxy.ClientPolicy); ok {
 			handler.clients = clients
+		}
+		if subscriptions, ok := catalogs[0].(proxy.SubscriptionCatalog); ok {
+			handler.subscriptions = subscriptions
 		}
 	}
 	return handler
@@ -33,6 +37,12 @@ func (h *ProxyHandler) Register(rg *gin.RouterGroup) {
 		rg.GET("/proxy/nodes", h.ListNodes)
 		rg.POST("/proxy/nodes", h.AddNode)
 		rg.DELETE("/proxy/nodes/:node", h.DeleteNode)
+	}
+	if h.subscriptions != nil {
+		rg.GET("/proxy/subscriptions", h.ListSubscriptions)
+		rg.POST("/proxy/subscriptions", h.AddSubscription)
+		rg.POST("/proxy/subscriptions/:id/refresh", h.RefreshSubscription)
+		rg.DELETE("/proxy/subscriptions/:id", h.DeleteSubscription)
 	}
 	if h.clients != nil {
 		rg.GET("/proxy/direct-clients", h.ListDirectClients)
@@ -119,6 +129,49 @@ func (h *ProxyHandler) DeleteNode(c *gin.Context) {
 		return
 	}
 	if err := h.catalog.Delete(c.Request.Context(), tag); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *ProxyHandler) ListSubscriptions(c *gin.Context) {
+	subscriptions, err := h.subscriptions.ListSubscriptions(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"subscriptions": subscriptions})
+}
+
+func (h *ProxyHandler) AddSubscription(c *gin.Context) {
+	var req struct {
+		Name string `json:"name"`
+		URL  string `json:"url"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.URL == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供订阅地址"})
+		return
+	}
+	subscription, err := h.subscriptions.AddSubscription(c.Request.Context(), req.Name, req.URL)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, subscription)
+}
+
+func (h *ProxyHandler) RefreshSubscription(c *gin.Context) {
+	subscription, err := h.subscriptions.RefreshSubscription(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, subscription)
+}
+
+func (h *ProxyHandler) DeleteSubscription(c *gin.Context) {
+	if err := h.subscriptions.DeleteSubscription(c.Request.Context(), c.Param("id")); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
