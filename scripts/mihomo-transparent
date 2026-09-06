@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Keep transparent routing scoped to the Wi-Fi client subnet. The wired
+# management/uplink connection is deliberately never selected by this policy.
+set -euo pipefail
+
+CONFIG_DIR="${MIHOMO_CONFIG_DIR:-/etc/mihomo}"
+MIHOMO_BIN="${MIHOMO_BIN:-/usr/local/bin/mihomo}"
+MIHOMO_CONFIG="${MIHOMO_CONFIG:-$CONFIG_DIR/config.yaml}"
+PID_FILE="${MIHOMO_PID_FILE:-/run/mihomo.pid}"
+CLIENT_INTERFACE="${MIHOMO_CLIENT_INTERFACE:-wlan0}"
+CLIENT_CIDR="${MIHOMO_CLIENT_CIDR:-192.168.199.0/24}"
+UPLINK_INTERFACE="${MIHOMO_UPLINK_INTERFACE:-eth0}"
+UPLINK_CIDR="${MIHOMO_UPLINK_CIDR:-192.168.1.0/24}"
+TUN_DEVICE="${MIHOMO_TUN_DEVICE:-Mihomo}"
+ROUTE_TABLE="${MIHOMO_ROUTE_TABLE:-789}"
+ROUTE_PRIORITY="${MIHOMO_ROUTE_PRIORITY:-17890}"
+DNS_PORT="${MIHOMO_DNS_PORT:-1053}"
+DNS_CHAIN="BATON_MIHOMO_DNS"
+
+load_environment() {
+  if [[ -r /etc/default/mihomo-transparent ]]; then
+    # shellcheck disable=SC1091
+    source /etc/default/mihomo-transparent
+  fi
+}
+
+is_running() {
+  [[ -r "$PID_FILE" ]] || return 1
+  local pid
+  pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+}
+
+remove_routes() {
+  while ip rule del pref "$ROUTE_PRIORITY" 2>/dev/null; do :; done
+  ip route flush table "$ROUTE_TABLE" 2>/dev/null || true
+}
+
+remove_dns_redirect() {
+  while iptables -t nat -D PREROUTING -i "$CLIENT_INTERFACE" -j "$DNS_CHAIN" 2>/dev/null; do :; done
+  iptables -t nat -F "$DNS_CHAIN" 2>/dev/null || true
+  iptables -t nat -X "$DNS_CHAIN" 2>/dev/null || true
+}
+
+apply_routes() {
+  [[ -d "/sys/class/net/$CLIENT_INTERFACE" ]] || { echo "未找到客户端接口 $CLIENT_INTERFACE" >&2; return 1; }
+  [[ -d "/sys/class/net/$UPLINK_INTERFACE" ]] || { echo "未找到上行接口 $UPLINK_INTERFACE" >&2; return 1; }
+  [[ -d "/sys/class/net/$TUN_DEVICE" ]] || { echo "未找到 Mihomo TUN 接口 $TUN_DEVICE" >&2; return 1; }
+
+  remove_routes
+  ip route replace "$CLIENT_CIDR" dev "$CLIENT_INTERFACE" table "$ROUTE_TABLE"
+  [[ -z "$UPLINK_CIDR" ]] || ip route replace "$UPLINK_CIDR" dev "$UPLINK_INTERFACE" table "$ROUTE_TABLE"
+  ip route replace default dev "$TUN_DEVICE" table "$ROUTE_TABLE"
+  ip rule add pref "$ROUTE_PRIORITY" from "$CLIENT_CIDR" table "$ROUTE_TABLE"
+}
+
+apply_dns_redirect() {
+  iptables -t nat -N "$DNS_CHAIN" 2>/dev/null || true
+  iptables -t nat -F "$DNS_CHAIN"
+  iptables -t nat -A "$DNS_CHAIN" -p udp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
+  iptables -t nat -A "$DNS_CHAIN" -p tcp --dport 53 -j REDIRECT --to-ports "$DNS_PORT"
+  iptables -t nat -C PREROUTING -i "$CLIENT_INTERFACE" -j "$DNS_CHAIN" 2>/dev/null || \
+    iptables -t nat -A PREROUTING -i "$CLIENT_INTERFACE" -j "$DNS_CHAIN"
+}
+
+wait_for_tun() {
+  local attempt=0
+  while [[ ! -d "/sys/class/net/$TUN_DEVICE" && "$attempt" -lt 15 ]]; do
+    sleep 1
+    attempt=$((attempt + 1))
+  done
+  [[ -d "/sys/class/net/$TUN_DEVICE" ]]
+}
+
+start() {
+  is_running && return 0
+  [[ -c /dev/net/tun && -x "$MIHOMO_BIN" && -f "$MIHOMO_CONFIG" ]] || {
+    echo "Mihomo TUN、二进制或配置不可用" >&2
+    return 1
+  }
+
+  sysctl -q -w net.ipv4.ip_forward=1
+  "$MIHOMO_BIN" -d "$CONFIG_DIR" -f "$MIHOMO_CONFIG" >>"$CONFIG_DIR/mihomo.log" 2>&1 &
+  echo "$!" > "$PID_FILE"
+  if ! wait_for_tun; then
+    stop || true
+    echo "Mihomo 未创建 TUN 接口 $TUN_DEVICE" >&2
+    return 1
+  fi
+  if ! apply_routes || ! apply_dns_redirect; then
+    stop || true
+    echo "Mihomo 透明路由安装失败，已停止并清理" >&2
+    return 1
+  fi
+  is_running || { echo "Mihomo 在启动后提前退出" >&2; return 1; }
+}
+
+stop() {
+  remove_dns_redirect
+  remove_routes
+  if is_running; then
+    kill "$(cat "$PID_FILE")" 2>/dev/null || true
+    local attempt=0
+    while is_running && [[ "$attempt" -lt 10 ]]; do
+      sleep 1
+      attempt=$((attempt + 1))
+    done
+    is_running && { echo "Mihomo 未能在超时内停止" >&2; return 1; }
+  fi
+  rm -f "$PID_FILE"
+}
+
+load_environment
+case "${1:-}" in
+  start) start ;;
+  stop) stop ;;
+  restart) stop; start ;;
+  status) is_running || exit 3 ;;
+  *) echo "usage: $0 {start|stop|restart|status}" >&2; exit 2 ;;
+esac

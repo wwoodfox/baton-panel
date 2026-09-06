@@ -1,0 +1,37 @@
+platform:
+  kind: "armbian"
+
+server:
+  addr: ":8080"
+
+auth:
+  username: "admin"
+  password: ""
+  jwt_secret: "change-me-to-a-random-string"
+  must_change: true
+
+terminal:
+  shell: "/bin/bash"
+  cols: 120
+  rows: 32
+
+tls:
+  enabled: true
+  cert_file: "/etc/baton-panel/cert.pem"
+  key_file: "/etc/baton-panel/key.pem"
+  hosts: "192.168.1.2,192.168.199.1"
+
+files:
+  root: "/root"
+
+wifi:
+  iface: "wlan0"
+
+proxy:
+  controller: "http://127.0.0.1:9090"
+  selector: "proxy"
+  direct: "direct"
+  secret: ""
+  service: "mihomo"
+  manager: "systemd"
+  config_path: "/etc/mihomo/config.yaml"

@@ -134,7 +134,7 @@ export default function ProxyPage() {
     <>
       <PageHeader
         title="透明代理"
-        subtitle="仅 5GHz 客户端流量"
+        subtitle="仅已配置的客户端网络流量"
         icon={<ShieldCheck size={18} />}
         actions={
           <button className="btn-ghost" onClick={refresh} disabled={loading || !!busy}>
@@ -191,7 +191,7 @@ export default function ProxyPage() {
             <div className="text-xs text-muted">当前节点</div>
             <div className="font-mono text-gray-200">{status ? (status.enabled ? status.selected : 'direct') : '-'}</div>
             <div className="text-xs text-muted">受控网络</div>
-            <div className="font-mono text-gray-200">5GHz / br1</div>
+            <div className="font-mono text-gray-200">已配置客户端网络</div>
           </div>
         </Card>
 

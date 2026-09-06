@@ -1,0 +1,16 @@
+[Unit]
+Description=Mihomo transparent proxy for Wi-Fi clients
+After=NetworkManager.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=forking
+PIDFile=/run/mihomo.pid
+ExecStart=/usr/local/sbin/mihomo-transparent start
+ExecStop=/usr/local/sbin/mihomo-transparent stop
+ExecReload=/usr/local/sbin/mihomo-transparent restart
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
