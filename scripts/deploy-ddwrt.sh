@@ -50,4 +50,4 @@ ssh "$TARGET" "mkdir -p '$BASE/bin' '$BASE/files' '$BASE/mihomo' '$BASE/dnsmasq'
 
 echo "▶ 启动面板"
 ssh "$TARGET" "'$BASE/bin/baton-panel-control' restart"
-echo "✓ 部署完成：访问 https://192.168.1.1:8080"
+echo "✓ 部署完成：访问 https://10.37.64.1:8080"

@@ -23,7 +23,7 @@ tls:
   enabled: true
   cert_file: "/tmp/baton-panel/cert.pem"
   key_file: "/tmp/baton-panel/key.pem"
-  hosts: "192.168.1.1"
+  hosts: "10.37.64.1"
 
 files:
   root: "/tmp/baton-panel/files"

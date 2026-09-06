@@ -13,7 +13,8 @@ observation, and the Mihomo proxy panel remain available.
 The target router currently runs DD-WRT `r65953` on `armv7l`:
 
 - `eth1` is the 2.4GHz AP and `eth2` is the 5GHz AP.
-- Both radios are initially members of `br0` on `192.168.1.0/24`.
+- `eth1` is on `br0` at `10.37.64.0/24`; `eth2` is moved to its dedicated
+  `br1` bridge at `192.168.50.0/24`.
 - The firmware has no usable TPROXY or `physdev` kernel extension, so it cannot
   safely distinguish 5GHz clients while both radios share one bridge.
 - `/` is a full read-only squashfs image. Install the panel on persistent
@@ -31,7 +32,7 @@ Configure this in DD-WRT before deploying the proxy:
 2. Move the verified 5GHz interface `eth2` from `br0` to `br1`.
 3. Enable a DHCP range for `br1`, for example `192.168.50.64` through
    `192.168.50.253`.
-4. Keep `eth1` on the existing `br0` bridge and its `192.168.1.0/24` DHCP
+4. Keep `eth1` on the existing `br0` bridge and its `10.37.64.0/24` DHCP
    range unchanged.
 
 After applying the DD-WRT configuration, `brctl show` should place `eth1` on
@@ -62,7 +63,7 @@ BATON_DDWRT_HOME=/opt/baton-panel ./scripts/deploy-ddwrt.sh my-ddwrt
 ```
 
 It preserves an existing `config.yaml`, `mihomo/config.yaml`, and
-`mihomo/mihomo.env`, then starts the panel at `https://192.168.1.1:8080`.
+`mihomo/mihomo.env`, then starts the panel at `https://10.37.64.1:8080`.
 
 To start the panel after every router reboot, add the following script in
 **Administration -> Commands -> Save Startup**. It waits for the USB drive and
