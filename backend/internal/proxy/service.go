@@ -22,9 +22,12 @@ const (
 
 // Node is an outbound offered by the Clash-compatible selector.
 type Node struct {
-	Tag      string `json:"tag"`
-	Type     string `json:"type"`
-	Selected bool   `json:"selected"`
+	Tag              string `json:"tag"`
+	Name             string `json:"name"`
+	Type             string `json:"type"`
+	Selected         bool   `json:"selected"`
+	SubscriptionID   string `json:"subscription_id,omitempty"`
+	SubscriptionName string `json:"subscription_name,omitempty"`
 }
 
 // Status is the proxy selector state exposed to the panel.

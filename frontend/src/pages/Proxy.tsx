@@ -1,16 +1,26 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeftRight, CheckCircle2, CircleOff, Plus, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react'
+import { ArrowLeftRight, CheckCircle2, CircleOff, Link2, MonitorSmartphone, Plus, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react'
 import { Card, Page, PageHeader } from '@/components/ui/Card'
 import {
   addProxyNode,
+  addProxySubscription,
+  addDirectClient as addProxyDirectClient,
+  deleteDirectClient as deleteProxyDirectClient,
   deleteProxyNode,
+  deleteProxySubscription,
+  getDirectClients,
   getProxyNodes,
+  getProxySubscriptions,
   getProxyStatus,
   selectProxy,
   setProxyEnabled,
+  refreshProxySubscription,
   type ProxyNode,
   type ProxyStatus,
+  type DirectClient,
+  type ProxySubscription,
 } from '@/api/proxy'
+import { getDevices, type ConnectedDevice } from '@/api/wifi'
 import { cn } from '@/lib/utils'
 
 const typeLabels: Record<string, string> = {
@@ -22,7 +32,6 @@ const typeLabels: Record<string, string> = {
   Vmess: 'VMess',
   vmess: 'VMess',
   VLESS: 'VLESS',
-  Vless: 'VLESS',
   vless: 'VLESS',
   Direct: '直连',
 }
@@ -30,25 +39,42 @@ const typeLabels: Record<string, string> = {
 export default function ProxyPage() {
   const [status, setStatus] = useState<ProxyStatus | null>(null)
   const [nodes, setNodes] = useState<ProxyNode[]>([])
+  const [subscriptions, setSubscriptions] = useState<ProxySubscription[]>([])
+  const [directClients, setDirectClients] = useState<DirectClient[]>([])
+  const [devices, setDevices] = useState<ConnectedDevice[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [showAdd, setShowAdd] = useState(false)
+  const [showAddClient, setShowAddClient] = useState(false)
+  const [showAddSubscription, setShowAddSubscription] = useState(false)
   const [nodeURI, setNodeURI] = useState('')
+  const [subscriptionName, setSubscriptionName] = useState('')
+  const [subscriptionURL, setSubscriptionURL] = useState('')
+  const selectedNode = nodes.find((node) => node.tag === status?.selected)
 
   const refresh = useCallback(async () => {
     setLoading(true)
     try {
-      const [nextStatus, nextNodes] = await Promise.all([
+      const [nextStatus, nextNodes, nextSubscriptions, nextDirectClients, nextDevices] = await Promise.all([
         getProxyStatus(),
         getProxyNodes(),
+        getProxySubscriptions(),
+        getDirectClients(),
+        getDevices(),
       ])
       setStatus(nextStatus)
       setNodes(nextNodes)
+      setSubscriptions(nextSubscriptions)
+      setDirectClients(nextDirectClients)
+      setDevices(nextDevices)
       setMessage(null)
     } catch (error: any) {
       setStatus(null)
       setNodes([])
+      setSubscriptions([])
+      setDirectClients([])
+      setDevices([])
       setMessage({ ok: false, text: error.response?.data?.error ?? '代理服务不可用' })
     } finally {
       setLoading(false)
@@ -94,7 +120,59 @@ export default function ProxyPage() {
     }
   }
 
+  const addSubscription = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!subscriptionURL.trim()) return
+    setBusy('subscription-add')
+    setMessage(null)
+    try {
+      const subscription = await addProxySubscription(subscriptionName.trim(), subscriptionURL.trim())
+      setSubscriptionName('')
+      setSubscriptionURL('')
+      setShowAddSubscription(false)
+      await refresh()
+      setMessage({ ok: true, text: `${subscription.name} 已导入 ${subscription.node_count} 个节点` })
+    } catch (error: any) {
+      setMessage({ ok: false, text: error.response?.data?.error ?? '添加订阅失败' })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const refreshSubscription = async (subscription: ProxySubscription) => {
+    setBusy(`subscription-refresh:${subscription.id}`)
+    setMessage(null)
+    try {
+      const updated = await refreshProxySubscription(subscription.id)
+      await refresh()
+      setMessage({ ok: true, text: `${updated.name} 已更新 ${updated.node_count} 个节点` })
+    } catch (error: any) {
+      setMessage({ ok: false, text: error.response?.data?.error ?? '更新订阅失败' })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const removeSubscription = async (subscription: ProxySubscription) => {
+    if (!confirm(`确认删除订阅“${subscription.name}”及其 ${subscription.node_count} 个节点？`)) return
+    setBusy(`subscription-delete:${subscription.id}`)
+    setMessage(null)
+    try {
+      await deleteProxySubscription(subscription.id)
+      await refresh()
+      setMessage({ ok: true, text: `${subscription.name} 及其节点已删除` })
+    } catch (error: any) {
+      setMessage({ ok: false, text: error.response?.data?.error ?? '删除订阅失败' })
+    } finally {
+      setBusy('')
+    }
+  }
+
   const removeNode = async (node: ProxyNode) => {
+    if (node.subscription_id) {
+      setMessage({ ok: false, text: `节点属于订阅“${node.subscription_name}”，请删除订阅` })
+      return
+    }
     const isSelected = status?.enabled && status.selected === node.tag
     if (isSelected) {
       setMessage({ ok: false, text: '正在使用此节点，请先切换到其他节点' })
@@ -109,6 +187,37 @@ export default function ProxyPage() {
       setMessage({ ok: true, text: `已删除 ${node.tag}` })
     } catch (error: any) {
       setMessage({ ok: false, text: error.response?.data?.error ?? '删除节点失败' })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const setClientDirect = async (device: ConnectedDevice) => {
+    if (!device.ip) return
+    setBusy(`client-add:${device.ip}`)
+    setMessage(null)
+    try {
+      await addProxyDirectClient(device.ip)
+      setShowAddClient(false)
+      await refresh()
+      setMessage({ ok: true, text: `${device.hostname || device.ip} 已设为直连` })
+    } catch (error: any) {
+      setMessage({ ok: false, text: error.response?.data?.error ?? '添加直连客户端失败' })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const removeDirectClient = async (client: DirectClient) => {
+    if (!confirm(`确认让客户端 ${client.ip} 恢复使用代理？`)) return
+    setBusy(`client-delete:${client.ip}`)
+    setMessage(null)
+    try {
+      await deleteProxyDirectClient(client.ip)
+      await refresh()
+      setMessage({ ok: true, text: `${client.ip} 将恢复使用代理` })
+    } catch (error: any) {
+      setMessage({ ok: false, text: error.response?.data?.error ?? '移除直连客户端失败' })
     } finally {
       setBusy('')
     }
@@ -134,7 +243,7 @@ export default function ProxyPage() {
     <>
       <PageHeader
         title="透明代理"
-        subtitle="仅已配置的客户端网络流量"
+        subtitle="WiFi 客户端流量"
         icon={<ShieldCheck size={18} />}
         actions={
           <button className="btn-ghost" onClick={refresh} disabled={loading || !!busy}>
@@ -151,6 +260,76 @@ export default function ProxyPage() {
             {message.text}
           </div>
         )}
+
+        <Card>
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2">
+              <Link2 size={16} className="text-accent-cyan" />
+              <h3 className="text-sm font-medium text-gray-200">订阅节点</h3>
+            </div>
+            <button className="btn-ghost" onClick={() => setShowAddSubscription(true)} disabled={!!busy}>
+              <Plus size={15} /> 添加订阅
+            </button>
+          </div>
+          <div className="divide-y divide-bg-border">
+            {!subscriptions.length && <p className="text-sm text-muted py-4 text-center">暂无订阅</p>}
+            {subscriptions.map((subscription) => {
+              const refreshing = busy === `subscription-refresh:${subscription.id}`
+              const deleting = busy === `subscription-delete:${subscription.id}`
+              const subscriptionNodes = nodes.filter((node) => node.subscription_id === subscription.id)
+              return (
+                <div key={subscription.id} className="py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-bg-hover text-accent-cyan">
+                      <Link2 size={15} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm text-gray-200 truncate">{subscription.name}</div>
+                      <div className="text-xs text-muted mt-0.5 truncate">{subscription.node_count} 个节点{subscription.ignored_count ? ` · 已忽略 ${subscription.ignored_count} 个不支持节点` : ''}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted hover:text-accent-cyan hover:bg-accent-cyan/10 disabled:cursor-not-allowed disabled:opacity-40"
+                      onClick={() => refreshSubscription(subscription)}
+                      disabled={!!busy}
+                      aria-label={`更新 ${subscription.name}`}
+                      title="更新订阅"
+                    >
+                      <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
+                    </button>
+                    <button
+                      type="button"
+                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted hover:text-red-400 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+                      onClick={() => removeSubscription(subscription)}
+                      disabled={!!busy}
+                      aria-label={`删除订阅 ${subscription.name}`}
+                      title="删除订阅及其节点"
+                    >
+                      {deleting ? <RefreshCw size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                    </button>
+                  </div>
+                  <details className="mt-2 ml-11">
+                    <summary className="cursor-pointer text-xs text-muted hover:text-gray-200">展开节点 ({subscriptionNodes.length})</summary>
+                    <div className="mt-2 divide-y divide-bg-border/60">
+                      {subscriptionNodes.map((node) => {
+                        const isSelected = status?.enabled && status.selected === node.tag
+                        return (
+                          <div key={node.tag} className="flex items-center gap-3 py-2">
+                            <div className="flex-1 min-w-0">
+                              <div className="text-sm text-gray-200 font-mono truncate">{node.name || node.tag}</div>
+                              <div className="text-xs text-muted mt-0.5">{typeLabels[node.type] ?? node.type}</div>
+                            </div>
+                            {isSelected ? <span className="text-xs text-green-400 shrink-0">使用中</span> : <button className="btn-ghost shrink-0" onClick={() => select(node)} disabled={!!busy}>{busy === node.tag ? '切换中…' : '切换'}</button>}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </details>
+                </div>
+              )
+            })}
+          </div>
+        </Card>
 
         <Card>
           <div className="flex items-center justify-between gap-4 mb-5">
@@ -189,9 +368,7 @@ export default function ProxyPage() {
             <div className="text-xs text-muted">选择器</div>
             <div className="font-mono text-gray-200">{status?.selector || '-'}</div>
             <div className="text-xs text-muted">当前节点</div>
-            <div className="font-mono text-gray-200">{status ? (status.enabled ? status.selected : 'direct') : '-'}</div>
-            <div className="text-xs text-muted">受控网络</div>
-            <div className="font-mono text-gray-200">已配置客户端网络</div>
+            <div className="font-mono text-gray-200">{status ? (status.enabled ? (selectedNode?.name || status.selected) : 'direct') : '-'}</div>
           </div>
         </Card>
 
@@ -207,7 +384,7 @@ export default function ProxyPage() {
           </div>
           <div className="divide-y divide-bg-border">
             {!nodes.length && <p className="text-sm text-muted py-4 text-center">暂无代理节点</p>}
-            {nodes.filter((node) => node.type !== 'Direct').map((node) => {
+            {nodes.filter((node) => node.type !== 'Direct' && !node.subscription_id).map((node) => {
               const isSelected = status?.enabled && status.selected === node.tag
               const deleting = busy === `delete:${node.tag}`
               return (
@@ -219,7 +396,7 @@ export default function ProxyPage() {
                     {isSelected ? <CheckCircle2 size={15} /> : <ShieldCheck size={15} />}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm text-gray-200 font-mono truncate">{node.tag}</div>
+                    <div className="text-sm text-gray-200 font-mono truncate">{node.name || node.tag}</div>
                     <div className="text-xs text-muted mt-0.5">{(typeLabels[node.type] ?? node.type) || '未知类型'}</div>
                   </div>
                   {isSelected ? (
@@ -233,9 +410,9 @@ export default function ProxyPage() {
                     type="button"
                     className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted hover:text-red-400 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40"
                     onClick={() => removeNode(node)}
-                    disabled={!!busy}
+                    disabled={!!busy || !!node.subscription_id}
                     aria-label={`删除 ${node.tag}`}
-                    title={isSelected ? '请先切换到其他节点' : `删除 ${node.tag}`}
+                    title={node.subscription_id ? `属于订阅“${node.subscription_name}”，请删除订阅` : isSelected ? '请先切换到其他节点' : `删除 ${node.tag}`}
                   >
                     {deleting ? <RefreshCw size={15} className="animate-spin" /> : <Trash2 size={15} />}
                   </button>
@@ -245,6 +422,46 @@ export default function ProxyPage() {
           </div>
         </Card>
 
+        <Card>
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2">
+              <MonitorSmartphone size={16} className="text-accent-cyan" />
+              <h3 className="text-sm font-medium text-gray-200">不走代理的客户端</h3>
+            </div>
+            <button className="btn-ghost" onClick={() => setShowAddClient(true)} disabled={!!busy}>
+              <Plus size={15} /> 添加客户端
+            </button>
+          </div>
+          <div className="divide-y divide-bg-border">
+            {!directClients.length && <p className="text-sm text-muted py-4 text-center">暂无直连客户端</p>}
+            {directClients.map((client) => {
+              const device = devices.find((item) => item.ip === client.ip)
+              const removing = busy === `client-delete:${client.ip}`
+              return (
+                <div key={client.ip} className="flex items-center gap-3 py-3">
+                  <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-bg-hover text-accent-cyan">
+                    <MonitorSmartphone size={15} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm text-gray-200 truncate">{device?.hostname || client.ip}</div>
+                    <div className="text-xs text-muted mt-0.5 font-mono truncate">{client.ip}{device?.mac ? ` · ${device.mac}` : ''}</div>
+                  </div>
+                  <span className="text-xs px-2 py-0.5 rounded-full text-accent-cyan bg-accent-cyan/10 border border-accent-cyan/30 shrink-0">直连</span>
+                  <button
+                    type="button"
+                    className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted hover:text-red-400 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+                    onClick={() => removeDirectClient(client)}
+                    disabled={!!busy}
+                    aria-label={`移除 ${client.ip} 的直连规则`}
+                    title="恢复使用代理"
+                  >
+                    {removing ? <RefreshCw size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </Card>
       </Page>
 
       {showAdd && (
@@ -269,7 +486,7 @@ export default function ProxyPage() {
               className="input min-h-32 resize-y font-mono leading-6"
               value={nodeURI}
               onChange={(event) => setNodeURI(event.target.value)}
-              placeholder="vmess://...、vless://... 或 hysteria2://..."
+              placeholder="vless://...、vmess://... 或 hysteria2://..."
               autoFocus
               required
               disabled={busy === 'add'}
@@ -285,6 +502,102 @@ export default function ProxyPage() {
         </div>
       )}
 
+      {showAddSubscription && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="presentation">
+          <form className="w-full max-w-xl rounded-lg border border-bg-border bg-bg-card p-5 shadow-2xl" onSubmit={addSubscription} role="dialog" aria-modal="true" aria-labelledby="proxy-subscription-dialog-title">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 id="proxy-subscription-dialog-title" className="text-base font-medium text-gray-100">添加订阅</h2>
+              <button
+                type="button"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted hover:bg-bg-hover hover:text-gray-100"
+                onClick={() => setShowAddSubscription(false)}
+                aria-label="关闭"
+                title="关闭"
+                disabled={busy === 'subscription-add'}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <label className="label" htmlFor="proxy-subscription-name">名称</label>
+            <input
+              id="proxy-subscription-name"
+              className="input mb-4"
+              value={subscriptionName}
+              onChange={(event) => setSubscriptionName(event.target.value)}
+              placeholder="留空则使用订阅域名"
+              disabled={busy === 'subscription-add'}
+            />
+            <label className="label" htmlFor="proxy-subscription-url">订阅地址</label>
+            <input
+              id="proxy-subscription-url"
+              className="input font-mono"
+              type="url"
+              value={subscriptionURL}
+              onChange={(event) => setSubscriptionURL(event.target.value)}
+              placeholder="https://..."
+              required
+              autoFocus
+              disabled={busy === 'subscription-add'}
+            />
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" className="btn-ghost" onClick={() => setShowAddSubscription(false)} disabled={busy === 'subscription-add'}>取消</button>
+              <button type="submit" className="btn-primary" disabled={busy === 'subscription-add' || !subscriptionURL.trim()}>
+                {busy === 'subscription-add' ? <RefreshCw size={15} className="animate-spin" /> : <Plus size={15} />}
+                拉取并添加
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {showAddClient && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="presentation">
+          <div className="w-full max-w-xl rounded-lg border border-bg-border bg-bg-card p-5 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="proxy-client-dialog-title">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 id="proxy-client-dialog-title" className="text-base font-medium text-gray-100">添加直连客户端</h2>
+              <button
+                type="button"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-muted hover:bg-bg-hover hover:text-gray-100"
+                onClick={() => setShowAddClient(false)}
+                aria-label="关闭"
+                title="关闭"
+                disabled={busy.startsWith('client-add:')}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="divide-y divide-bg-border">
+              {!devices.filter((device) => device.ip && !directClients.some((client) => client.ip === device.ip)).length && (
+                <p className="text-sm text-muted py-4 text-center">暂无可添加客户端</p>
+              )}
+              {devices.filter((device) => device.ip && !directClients.some((client) => client.ip === device.ip)).map((device) => {
+                const adding = busy === `client-add:${device.ip}`
+                return (
+                  <div key={device.mac} className="flex items-center gap-3 py-3">
+                    <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-bg-hover text-accent-cyan">
+                      <MonitorSmartphone size={15} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm text-gray-200 truncate">{device.hostname || device.ip}</div>
+                      <div className="text-xs text-muted mt-0.5 font-mono truncate">{device.ip} · {device.mac}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-accent-cyan hover:bg-accent-cyan/10 disabled:cursor-not-allowed disabled:opacity-40"
+                      onClick={() => setClientDirect(device)}
+                      disabled={!!busy}
+                      aria-label={`让 ${device.hostname || device.ip} 不走代理`}
+                      title="设为直连"
+                    >
+                      {adding ? <RefreshCw size={15} className="animate-spin" /> : <Plus size={16} />}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )
 }

@@ -25,6 +25,7 @@ type fakeProxyCatalog struct {
 	addedURI      string
 	deleted       string
 	directClients []proxy.DirectClient
+	subscriptions []proxy.Subscription
 	err           error
 }
 
@@ -48,6 +49,44 @@ func (f *fakeProxyCatalog) Delete(_ context.Context, tag string) error {
 	}
 	f.deleted = tag
 	return nil
+}
+
+func (f *fakeProxyCatalog) ListSubscriptions(context.Context) ([]proxy.Subscription, error) {
+	return f.subscriptions, f.err
+}
+
+func (f *fakeProxyCatalog) AddSubscription(_ context.Context, name, url string) (proxy.Subscription, error) {
+	if f.err != nil {
+		return proxy.Subscription{}, f.err
+	}
+	subscription := proxy.Subscription{ID: "sub-1", Name: name, URL: url, NodeCount: 2}
+	f.subscriptions = append(f.subscriptions, subscription)
+	return subscription, nil
+}
+
+func (f *fakeProxyCatalog) RefreshSubscription(_ context.Context, id string) (proxy.Subscription, error) {
+	if f.err != nil {
+		return proxy.Subscription{}, f.err
+	}
+	for _, subscription := range f.subscriptions {
+		if subscription.ID == id {
+			return subscription, nil
+		}
+	}
+	return proxy.Subscription{}, errors.New("not found")
+}
+
+func (f *fakeProxyCatalog) DeleteSubscription(_ context.Context, id string) error {
+	if f.err != nil {
+		return f.err
+	}
+	for index, subscription := range f.subscriptions {
+		if subscription.ID == id {
+			f.subscriptions = append(f.subscriptions[:index], f.subscriptions[index+1:]...)
+			return nil
+		}
+	}
+	return errors.New("not found")
 }
 
 func (f *fakeProxyCatalog) ListDirectClients(context.Context) ([]proxy.DirectClient, error) {
@@ -202,6 +241,36 @@ func TestProxyNodeRoutes(t *testing.T) {
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusConflict {
 		t.Fatalf("active delete status = %d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestProxySubscriptionRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	controller := &fakeProxyController{}
+	catalog := &fakeProxyCatalog{}
+	r := gin.New()
+	NewProxyHandler(controller, catalog).Register(r.Group("/api"))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/proxy/subscriptions", bytes.NewBufferString(`{"name":"英国订阅","url":"https://example.com/sub"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated || len(catalog.subscriptions) != 1 {
+		t.Fatalf("add status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/proxy/subscriptions/sub-1/refresh", nil)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte("英国订阅")) {
+		t.Fatalf("refresh status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodDelete, "/api/proxy/subscriptions/sub-1", nil)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusNoContent || len(catalog.subscriptions) != 0 {
+		t.Fatalf("delete status=%d body=%s", w.Code, w.Body.String())
 	}
 }
 
