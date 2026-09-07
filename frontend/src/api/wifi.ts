@@ -9,6 +9,7 @@ export interface Hotspot {
   channel: number
   ip: string
   mode: string
+  manager: 'networkmanager' | 'hostapd' | string
 }
 
 export interface ConnectedDevice {

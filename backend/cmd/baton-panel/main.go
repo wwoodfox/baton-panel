@@ -23,6 +23,7 @@ import (
 	"baton-panel/internal/proxy"
 	"baton-panel/internal/service/system"
 	"baton-panel/internal/tlsutil"
+	"baton-panel/internal/wifi"
 	"baton-panel/internal/wificalling"
 	"baton-panel/internal/ws"
 	"baton-panel/web"
@@ -85,6 +86,10 @@ func main() {
 	}
 	interfacesSvc := interfaces.NewService()
 	interfacesH := api.NewInterfacesHandler(interfacesSvc)
+	var wifiH *api.WifiHandler
+	if strings.EqualFold(strings.TrimSpace(cfg.WiFi.Manager), "hostapd") {
+		wifiH = api.NewWifiHandler(wifi.NewHostapd(cfg.WiFi.Iface))
+	}
 	proxyOptions := []proxy.Option{proxy.WithSystemService(cfg.Proxy.Service)}
 	catalogOptions := []proxy.CatalogOption{}
 	switch strings.ToLower(strings.TrimSpace(cfg.Proxy.Manager)) {
@@ -136,7 +141,7 @@ func main() {
 	r.MaxMultipartMemory = 32 << 20
 
 	handler := api.NewHandler(cfg, authSvc, web.FS())
-	handler.Register(r, statsH, hub, cfg.Terminal.Shell, filesH, nil, nil, interfacesH, proxyH, locationH, wifiCallingH)
+	handler.Register(r, statsH, hub, cfg.Terminal.Shell, filesH, wifiH, nil, interfacesH, proxyH, locationH, wifiCallingH)
 
 	addr := cfg.Server.Addr
 	if env := os.Getenv("BATON_ADDR"); env != "" {

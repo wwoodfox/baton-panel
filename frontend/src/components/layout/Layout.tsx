@@ -1,11 +1,12 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Terminal, Settings, HardDrive, Container, LogOut, Network, ShieldCheck, LocateFixed, PhoneCall } from 'lucide-react'
+import { LayoutDashboard, Terminal, Settings, HardDrive, Container, LogOut, Network, ShieldCheck, LocateFixed, PhoneCall, Wifi } from 'lucide-react'
 import { useAuth } from '@/store/auth'
 import { cn } from '@/lib/utils'
 
 const nav = [
   { to: '/', label: '仪表盘', icon: LayoutDashboard, end: true },
   { to: '/interfaces', label: '接口', icon: Network, end: false },
+	{ to: '/wifi', label: 'WiFi 热点', icon: Wifi, end: false },
   { to: '/proxy', label: '透明代理', icon: ShieldCheck, end: false },
   { to: '/location', label: 'Apple 定位', icon: LocateFixed, end: false },
   { to: '/wificalling', label: 'Wi-Fi Calling', icon: PhoneCall, end: false },

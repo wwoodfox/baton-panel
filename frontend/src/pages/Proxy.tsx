@@ -33,6 +33,9 @@ const typeLabels: Record<string, string> = {
   vmess: 'VMess',
   VLESS: 'VLESS',
   vless: 'VLESS',
+  Shadowsocks: 'Shadowsocks',
+  shadowsocks: 'Shadowsocks',
+  ss: 'Shadowsocks',
   Direct: '直连',
 }
 
@@ -251,7 +254,7 @@ export default function ProxyPage() {
           </button>
         }
       />
-      <Page>
+      <Page className="flex flex-col gap-6">
         {message && (
           <div className={cn(
             'text-sm rounded-lg px-3 py-2 border',
@@ -261,7 +264,7 @@ export default function ProxyPage() {
           </div>
         )}
 
-        <Card>
+        <Card className="order-2">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-2">
               <Link2 size={16} className="text-accent-cyan" />
@@ -331,7 +334,7 @@ export default function ProxyPage() {
           </div>
         </Card>
 
-        <Card>
+        <Card className="order-1">
           <div className="flex items-center justify-between gap-4 mb-5">
             <div className="flex items-center gap-2">
               {status?.enabled ? <CheckCircle2 size={16} className="text-green-400" /> : <CircleOff size={16} className="text-muted" />}
@@ -372,7 +375,7 @@ export default function ProxyPage() {
           </div>
         </Card>
 
-        <Card>
+        <Card className="order-3">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-2">
               <ArrowLeftRight size={16} className="text-accent-cyan" />
@@ -422,7 +425,7 @@ export default function ProxyPage() {
           </div>
         </Card>
 
-        <Card>
+        <Card className="order-4">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-2">
               <MonitorSmartphone size={16} className="text-accent-cyan" />
@@ -486,7 +489,7 @@ export default function ProxyPage() {
               className="input min-h-32 resize-y font-mono leading-6"
               value={nodeURI}
               onChange={(event) => setNodeURI(event.target.value)}
-              placeholder="vless://...、vmess://... 或 hysteria2://..."
+              placeholder="vless://...、vmess://...、ss://... 或 hysteria2://..."
               autoFocus
               required
               disabled={busy === 'add'}

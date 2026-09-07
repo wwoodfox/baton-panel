@@ -1,0 +1,55 @@
+#!/bin/sh
+set -eu
+
+iface=wlan0
+subnet=192.168.199.0/24
+gateway=192.168.199.1/24
+uplink=eth0
+hostapd_pid=/run/baton-hotspot-hostapd.pid
+dnsmasq_pid=/run/baton-hotspot-dnsmasq.pid
+
+delete_rule() {
+    table="$1"
+    shift
+    if [ -n "$table" ]; then
+        while iptables -t "$table" -C "$@" 2>/dev/null; do
+            iptables -t "$table" -D "$@"
+        done
+    else
+        while iptables -C "$@" 2>/dev/null; do
+            iptables -D "$@"
+        done
+    fi
+}
+
+case "${1:-}" in
+start)
+    install -d -m 0755 /var/lib/misc /etc/baton-hotspot/dnsmasq.d
+    sysctl -qw net.ipv4.ip_forward=1
+    ip link set "$iface" up
+    ip addr replace "$gateway" dev "$iface"
+    iptables -C FORWARD -i "$iface" -o "$uplink" -j ACCEPT 2>/dev/null || \
+        iptables -A FORWARD -i "$iface" -o "$uplink" -j ACCEPT
+    iptables -C FORWARD -i "$uplink" -o "$iface" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || \
+        iptables -A FORWARD -i "$uplink" -o "$iface" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+    iptables -t nat -C POSTROUTING -s "$subnet" -o "$uplink" -j MASQUERADE 2>/dev/null || \
+        iptables -t nat -A POSTROUTING -s "$subnet" -o "$uplink" -j MASQUERADE
+    test -r "$hostapd_pid" && kill -0 "$(cat "$hostapd_pid")" 2>/dev/null || \
+        /usr/sbin/hostapd -B -P "$hostapd_pid" /etc/baton-hotspot/hostapd.conf
+    test -r "$dnsmasq_pid" && kill -0 "$(cat "$dnsmasq_pid")" 2>/dev/null || \
+        /usr/sbin/dnsmasq --conf-file=/etc/baton-hotspot/dnsmasq.conf
+    ;;
+stop)
+    test -r "$dnsmasq_pid" && kill "$(cat "$dnsmasq_pid")" 2>/dev/null || true
+    test -r "$hostapd_pid" && kill "$(cat "$hostapd_pid")" 2>/dev/null || true
+    rm -f "$dnsmasq_pid" "$hostapd_pid"
+    delete_rule "" FORWARD -i "$iface" -o "$uplink" -j ACCEPT
+    delete_rule "" FORWARD -i "$uplink" -o "$iface" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+    delete_rule nat POSTROUTING -s "$subnet" -o "$uplink" -j MASQUERADE
+    ip addr del "$gateway" dev "$iface" 2>/dev/null || true
+    ;;
+*)
+    echo "usage: $0 start|stop" >&2
+    exit 2
+    ;;
+esac

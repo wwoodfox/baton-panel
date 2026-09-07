@@ -2,6 +2,7 @@ package wifi
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -12,14 +13,32 @@ import (
 // 适用于本腾 U4 上用 NetworkManager + create_ap 风格创建的热点。
 type Service struct {
 	// iface 默认 wlan0，可在配置里覆盖
-	iface string
+	iface       string
+	manager     string
+	hostapdPath string
 }
+
+const (
+	managerNetworkManager = "networkmanager"
+	managerHostapd        = "hostapd"
+	hostapdService        = "baton-hotspot"
+	hostapdConfig         = "/etc/baton-hotspot/hostapd.conf"
+)
 
 func New(iface string) *Service {
 	if iface == "" {
 		iface = "wlan0"
 	}
-	return &Service{iface: iface}
+	return &Service{iface: iface, manager: managerNetworkManager}
+}
+
+// NewHostapd manages the dedicated hotspot service used on Panther X2.
+// NetworkManager must not manage the AP interface on this platform.
+func NewHostapd(iface string) *Service {
+	if iface == "" {
+		iface = "wlan0"
+	}
+	return &Service{iface: iface, manager: managerHostapd, hostapdPath: hostapdConfig}
 }
 
 // Hotspot 描述当前热点状态。
@@ -32,16 +51,20 @@ type Hotspot struct {
 	Channel  int    `json:"channel"`
 	IP       string `json:"ip"`   // 热点网关 IP
 	Mode     string `json:"mode"` // ap / infra
+	Manager  string `json:"manager"`
 }
 
 // Status 返回当前热点状态。如果没有热点连接，返回 active=false。
 func (s *Service) Status() (*Hotspot, error) {
+	if s.manager == managerHostapd {
+		return s.hostapdStatus()
+	}
 	// nmcli -t -f NAME,TYPE,DEVICE connection show --active
 	out, err := run("nmcli", "-t", "-f", "NAME,TYPE,DEVICE,STATE", "connection", "show", "--active")
 	if err != nil {
 		return nil, err
 	}
-	h := &Hotspot{Iface: s.iface}
+	h := &Hotspot{Iface: s.iface, Manager: managerNetworkManager}
 	for _, line := range strings.Split(out, "\n") {
 		parts := strings.Split(line, ":")
 		if len(parts) < 4 {
@@ -63,6 +86,45 @@ func (s *Service) Status() (*Hotspot, error) {
 	}
 	if h.IP == "" {
 		h.IP = s.ifaceIP()
+	}
+	return h, nil
+}
+
+func (s *Service) hostapdStatus() (*Hotspot, error) {
+	h := &Hotspot{
+		Active:   serviceActive(hostapdService),
+		Iface:    s.iface,
+		ConnName: hostapdService,
+		Mode:     "ap",
+		Manager:  managerHostapd,
+		IP:       s.ifaceIP(),
+	}
+	path := s.hostapdPath
+	if path == "" {
+		path = hostapdConfig
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "ssid":
+			h.SSID = value
+		case "channel":
+			h.Channel, _ = strconv.Atoi(value)
+		case "wpa":
+			if value != "" && value != "0" {
+				h.Security = "WPA2"
+			}
+		}
+	}
+	if h.Security == "" {
+		h.Security = "开放"
 	}
 	return h, nil
 }
@@ -99,6 +161,13 @@ func (s *Service) fillConn(h *Hotspot, name string) {
 
 // Start 启用热点连接（假设连接已存在）。若无则用 ssid/password 创建。
 func (s *Service) Start(ssid, password string) error {
+	if s.manager == managerHostapd {
+		if ssid != "" || password != "" {
+			return errors.New("当前热点配置由 hostapd 固定管理，请在设备上修改热点配置")
+		}
+		_, err := run("systemctl", "start", hostapdService)
+		return err
+	}
 	if ssid == "" {
 		return errors.New("ssid 不能为空")
 	}
@@ -119,6 +188,10 @@ func (s *Service) Start(ssid, password string) error {
 
 // Stop 停用热点连接。
 func (s *Service) Stop() error {
+	if s.manager == managerHostapd {
+		_, err := run("systemctl", "stop", hostapdService)
+		return err
+	}
 	h, err := s.Status()
 	if err != nil {
 		return err
@@ -132,6 +205,10 @@ func (s *Service) Stop() error {
 
 // Restart 重启热点。
 func (s *Service) Restart() error {
+	if s.manager == managerHostapd {
+		_, err := run("systemctl", "restart", hostapdService)
+		return err
+	}
 	h, err := s.Status()
 	if err != nil {
 		return err
@@ -144,6 +221,10 @@ func (s *Service) Restart() error {
 	}
 	_, err = run("nmcli", "connection", "up", h.ConnName)
 	return err
+}
+
+func serviceActive(name string) bool {
+	return exec.Command("systemctl", "is-active", "--quiet", name).Run() == nil
 }
 
 // ConnectedDevice 表示一个已连接的 WiFi 设备。

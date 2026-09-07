@@ -9,6 +9,7 @@ import InterfacesPage from '@/pages/Interfaces'
 import ProxyPage from '@/pages/Proxy'
 import LocationPage from '@/pages/Location'
 import WifiCallingPage from '@/pages/WifiCalling'
+import WifiPage from '@/pages/Wifi'
 import Placeholder from '@/pages/Placeholder'
 import { Container } from 'lucide-react'
 
@@ -32,6 +33,7 @@ export default function App() {
       >
         <Route index element={<Dashboard />} />
         <Route path="interfaces" element={<InterfacesPage />} />
+		<Route path="wifi" element={<WifiPage />} />
         <Route path="proxy" element={<ProxyPage />} />
         <Route path="location" element={<LocationPage />} />
         <Route path="wificalling" element={<WifiCallingPage />} />

@@ -456,6 +456,28 @@ func TestParseNodeURI(t *testing.T) {
 	}
 }
 
+func TestParseShadowsocksURIWithUDP(t *testing.T) {
+	credentials := base64.RawURLEncoding.EncodeToString([]byte("chacha20-ietf-poly1305:secret-value"))
+	entry, node, err := parseNodeURI("ss://" + credentials + "@sg.example.com:8388?udp=1#Singapore%20SS")
+	if err != nil {
+		t.Fatalf("parseNodeURI returned error: %v", err)
+	}
+	if node.Tag != "Singapore SS" || node.Type != "Shadowsocks" || entry["type"] != "ss" || entry["cipher"] != "chacha20-ietf-poly1305" || entry["password"] != "secret-value" || entry["server"] != "sg.example.com" || entry["port"] != 8388 || entry["udp"] != true {
+		t.Fatalf("node=%+v entry=%#v", node, entry)
+	}
+}
+
+func TestParseLegacyShadowsocksURI(t *testing.T) {
+	payload := base64.RawStdEncoding.EncodeToString([]byte("aes-256-gcm:secret@uk.example.com:443"))
+	entry, node, err := parseNodeURI("ss://" + payload + "#legacy-ss")
+	if err != nil {
+		t.Fatalf("parseNodeURI returned error: %v", err)
+	}
+	if node.Tag != "legacy-ss" || node.Type != "Shadowsocks" || entry["cipher"] != "aes-256-gcm" || entry["password"] != "secret" || entry["server"] != "uk.example.com" || entry["port"] != 443 || entry["udp"] != true {
+		t.Fatalf("node=%+v entry=%#v", node, entry)
+	}
+}
+
 func TestParseVLESSRealityTCPURI(t *testing.T) {
 	raw := "vless://11111111-2222-3333-4444-555555555555@uk.example.com:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.microsoft.com&fp=chrome&pbk=public-key-value&sid=abcd&type=tcp&udp=1#UK%20Reality"
 	entry, node, err := parseNodeURI(raw)

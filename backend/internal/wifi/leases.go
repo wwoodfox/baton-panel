@@ -19,6 +19,7 @@ func (s *Service) readLeases() map[string]Lease {
 	leases := make(map[string]Lease)
 	files := []string{
 		"/var/lib/NetworkManager/dnsmasq-" + s.iface + ".leases",
+		"/var/lib/misc/dnsmasq-" + s.iface + ".leases",
 		"/var/lib/misc/dnsmasq.leases",
 		"/var/lib/dhcp/dhcpd.leases",
 	}

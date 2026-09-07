@@ -36,7 +36,8 @@ type ProxyConfig struct {
 }
 
 type WiFiConfig struct {
-	Iface string `yaml:"iface"` // 客户端网段所在接口，默认 wlan0
+	Iface   string `yaml:"iface"`   // 客户端网段所在接口，默认 wlan0
+	Manager string `yaml:"manager"` // networkmanager / hostapd
 }
 
 type FilesConfig struct {
@@ -97,7 +98,8 @@ func Default() *Config {
 			Root: "/root", // 默认只允许访问 /root
 		},
 		WiFi: WiFiConfig{
-			Iface: "wlan0",
+			Iface:   "wlan0",
+			Manager: "networkmanager",
 		},
 		Proxy: ProxyConfig{
 			Controller: "http://127.0.0.1:9090",

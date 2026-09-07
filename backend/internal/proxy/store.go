@@ -1168,13 +1168,16 @@ func parseNodeURI(raw string) (map[string]any, Node, error) {
 	if strings.HasPrefix(strings.ToLower(raw), "vless://") {
 		return parseVLESSURI(raw)
 	}
+	if strings.HasPrefix(strings.ToLower(raw), "ss://") {
+		return parseShadowsocksURI(raw)
+	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return nil, Node{}, fmt.Errorf("解析代理链接失败: %w", err)
 	}
 	protocol := strings.ToLower(parsed.Scheme)
 	if protocol != "hysteria2" && protocol != "anytls" {
-		return nil, Node{}, errors.New("目前仅支持 hysteria2://、anytls://、vmess://（HTTP）和 vless:// 链接")
+		return nil, Node{}, errors.New("目前仅支持 hysteria2://、anytls://、vmess://（HTTP）、vless:// 和 ss:// 链接")
 	}
 	if parsed.Hostname() == "" {
 		return nil, Node{}, errors.New("代理链接缺少服务器地址")
@@ -1223,6 +1226,89 @@ func parseNodeURI(raw string) (map[string]any, Node, error) {
 	}
 
 	return entry, Node{Tag: name, Type: displayProxyType(protocol)}, nil
+}
+
+// parseShadowsocksURI supports both SIP002 and legacy Shadowsocks share links.
+// SIP002 encodes only method:password before the server address; legacy links
+// encode the complete method:password@server:port authority.
+func parseShadowsocksURI(raw string) (map[string]any, Node, error) {
+	payload := raw[len("ss://"):]
+	if authority, suffix, ok := decodeShadowsocksAuthority(payload); ok {
+		raw = "ss://" + authority + suffix
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return nil, Node{}, fmt.Errorf("解析 Shadowsocks 链接失败: %w", err)
+	}
+	if parsed.Hostname() == "" {
+		return nil, Node{}, errors.New("Shadowsocks 链接缺少服务器地址")
+	}
+	port, err := parsePort(parsed.Port())
+	if err != nil {
+		return nil, Node{}, err
+	}
+	if parsed.User == nil || parsed.User.Username() == "" {
+		return nil, Node{}, errors.New("Shadowsocks 链接缺少加密方式和密码")
+	}
+
+	credentials := parsed.User.Username()
+	if decoded, ok := decodeBase64Text(credentials); ok && strings.Contains(decoded, ":") {
+		credentials = decoded
+	} else if password, hasPassword := parsed.User.Password(); hasPassword {
+		credentials += ":" + password
+	}
+	cipher, password, ok := strings.Cut(credentials, ":")
+	if !ok || strings.TrimSpace(cipher) == "" || password == "" {
+		return nil, Node{}, errors.New("Shadowsocks 链接缺少加密方式或密码")
+	}
+
+	query := parsed.Query()
+	name := strings.TrimSpace(parsed.Fragment)
+	if name == "" {
+		name = "ss-" + parsed.Hostname()
+	}
+	entry := map[string]any{
+		"name":     name,
+		"type":     "ss",
+		"server":   parsed.Hostname(),
+		"port":     port,
+		"cipher":   cipher,
+		"password": password,
+		"udp":      queryBool(query.Get("udp"), true),
+	}
+	return entry, Node{Tag: name, Type: displayProxyType("ss")}, nil
+}
+
+func decodeShadowsocksAuthority(payload string) (authority, suffix string, ok bool) {
+	authority, suffix = splitURIAuthority(payload)
+	if strings.Contains(authority, "@") {
+		return "", "", false
+	}
+	decoded, decodedOK := decodeBase64Text(authority)
+	if !decodedOK || !strings.Contains(decoded, "@") {
+		return "", "", false
+	}
+	return decoded, suffix, true
+}
+
+func splitURIAuthority(payload string) (authority, suffix string) {
+	cut := len(payload)
+	for _, delimiter := range []string{"?", "#"} {
+		if index := strings.Index(payload, delimiter); index >= 0 && index < cut {
+			cut = index
+		}
+	}
+	return payload[:cut], payload[cut:]
+}
+
+func decodeBase64Text(value string) (string, bool) {
+	for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		decoded, err := encoding.DecodeString(value)
+		if err == nil && len(decoded) > 0 {
+			return string(decoded), true
+		}
+	}
+	return "", false
 }
 
 func parseVMessURI(raw string) (map[string]any, Node, error) {
@@ -1667,6 +1753,8 @@ func displayProxyType(value string) string {
 		return "VMess"
 	case "vless":
 		return "VLESS"
+	case "ss", "shadowsocks":
+		return "Shadowsocks"
 	case "direct":
 		return "Direct"
 	default:

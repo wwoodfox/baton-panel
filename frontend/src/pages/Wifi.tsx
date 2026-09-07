@@ -50,6 +50,20 @@ export default function WifiPage() {
     }
   }
 
+  const startManagedHotspot = async () => {
+    setBusy('start')
+    setMsg(null)
+    try {
+      await startAP('', '')
+      setMsg({ ok: true, text: '热点已启动' })
+      refresh()
+    } catch (e: any) {
+      setMsg({ ok: false, text: e.response?.data?.error ?? '启动失败' })
+    } finally {
+      setBusy('')
+    }
+  }
+
   const handleStop = async () => {
     if (!confirm('确认关闭热点？已连接的设备会断开。')) return
     setBusy('stop')
@@ -97,7 +111,7 @@ export default function WifiPage() {
     <>
       <PageHeader
         title="WiFi 热点"
-        subtitle="NetworkManager 管理"
+        subtitle={status?.manager === 'hostapd' ? 'Hostapd 管理' : 'NetworkManager 管理'}
         icon={<Wifi size={18} />}
         actions={
           <button className="btn-ghost" onClick={refresh} disabled={loading}>
@@ -150,6 +164,10 @@ export default function WifiPage() {
                   <Power size={15} /> {busy === 'stop' ? '关闭中…' : '关闭热点'}
                 </button>
               </>
+            ) : status?.manager === 'hostapd' ? (
+              <button className="btn-primary" onClick={startManagedHotspot} disabled={!!busy}>
+                <Wifi size={15} /> {busy === 'start' ? '启动中…' : '启动热点'}
+              </button>
             ) : (
               <button className="btn-primary" onClick={() => setShowStart(!showStart)} disabled={!!busy}>
                 <Wifi size={15} /> 启动热点

@@ -26,6 +26,7 @@ files:
 
 wifi:
   iface: "wlan0"
+  manager: "hostapd"
 
 proxy:
   controller: "http://127.0.0.1:9090"

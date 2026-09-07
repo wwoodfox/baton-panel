@@ -30,6 +30,6 @@ export function PageHeader({
   )
 }
 
-export function Page({ children }: { children: ReactNode }) {
-  return <div className="p-6 space-y-6">{children}</div>
+export function Page({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cn('p-6', className || 'space-y-6')}>{children}</div>
 }
