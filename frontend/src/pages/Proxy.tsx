@@ -262,6 +262,47 @@ export default function ProxyPage() {
         )}
 
         <Card>
+          <div className="flex items-center justify-between gap-4 mb-5">
+            <div className="flex items-center gap-2">
+              {status?.enabled ? <CheckCircle2 size={16} className="text-green-400" /> : <CircleOff size={16} className="text-muted" />}
+              <h3 className="text-sm font-medium text-gray-200">代理状态</h3>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className={cn(
+                'text-xs px-2 py-0.5 rounded-full border',
+                status?.enabled ? 'text-green-400 bg-green-500/10 border-green-500/30' : 'text-muted bg-bg-hover border-bg-border',
+              )}>
+                {status ? (status.enabled ? '已开启' : '已关闭') : '不可用'}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={status?.enabled ?? false}
+                aria-label="透明代理开关"
+                title={status?.enabled ? '关闭透明代理' : '开启透明代理'}
+                onClick={toggle}
+                disabled={!status || !!busy}
+                className={cn(
+                  'relative h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                  status?.enabled ? 'bg-green-500' : 'bg-bg-hover border border-bg-border',
+                )}
+              >
+                <span className={cn(
+                  'block h-5 w-5 rounded-full bg-white shadow-sm transition-transform',
+                  status?.enabled ? 'translate-x-5' : 'translate-x-0',
+                )} />
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-y-3 text-sm max-w-lg">
+            <div className="text-xs text-muted">选择器</div>
+            <div className="font-mono text-gray-200">{status?.selector || '-'}</div>
+            <div className="text-xs text-muted">当前节点</div>
+            <div className="font-mono text-gray-200">{status ? (status.enabled ? (selectedNode?.name || status.selected) : 'direct') : '-'}</div>
+          </div>
+        </Card>
+
+        <Card>
           <div className="flex items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-2">
               <Link2 size={16} className="text-accent-cyan" />
@@ -328,47 +369,6 @@ export default function ProxyPage() {
                 </div>
               )
             })}
-          </div>
-        </Card>
-
-        <Card>
-          <div className="flex items-center justify-between gap-4 mb-5">
-            <div className="flex items-center gap-2">
-              {status?.enabled ? <CheckCircle2 size={16} className="text-green-400" /> : <CircleOff size={16} className="text-muted" />}
-              <h3 className="text-sm font-medium text-gray-200">代理状态</h3>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className={cn(
-                'text-xs px-2 py-0.5 rounded-full border',
-                status?.enabled ? 'text-green-400 bg-green-500/10 border-green-500/30' : 'text-muted bg-bg-hover border-bg-border',
-              )}>
-                {status ? (status.enabled ? '已开启' : '已关闭') : '不可用'}
-              </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={status?.enabled ?? false}
-                aria-label="透明代理开关"
-                title={status?.enabled ? '关闭透明代理' : '开启透明代理'}
-                onClick={toggle}
-                disabled={!status || !!busy}
-                className={cn(
-                  'relative h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-                  status?.enabled ? 'bg-green-500' : 'bg-bg-hover border border-bg-border',
-                )}
-              >
-                <span className={cn(
-                  'block h-5 w-5 rounded-full bg-white shadow-sm transition-transform',
-                  status?.enabled ? 'translate-x-5' : 'translate-x-0',
-                )} />
-              </button>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-y-3 text-sm max-w-lg">
-            <div className="text-xs text-muted">选择器</div>
-            <div className="font-mono text-gray-200">{status?.selector || '-'}</div>
-            <div className="text-xs text-muted">当前节点</div>
-            <div className="font-mono text-gray-200">{status ? (status.enabled ? (selectedNode?.name || status.selected) : 'direct') : '-'}</div>
           </div>
         </Card>
 
